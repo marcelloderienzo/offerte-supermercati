@@ -47,6 +47,63 @@ function ppu(price: number, value: number, unit: string): { pricePerUnit: number
 
 const UNIT_RE = "(kg|gr|grammi|hg|g|ml|cl|lt|litri|litro|l)";
 
+// --- Elettronica (Fase 2) ---------------------------------------------------
+// Per TV/smartphone/elettrodomestici il €/kg-L NON ha senso (una lavatrice
+// "8 kg" è il carico, un frigo "320 L" è la capacità): pricePerUnit = prezzo,
+// label €/pz, confidence "piece". Il formatLabel riporta SOLO specifiche
+// scritte nella fonte (55", 4K, 512 GB, 2000 W, 320 L...), mai inventate.
+const ELECTRONICS_HINTS = [
+  "tv", "televisore", "smartphone", "iphone", "notebook", "laptop", "macbook",
+  "tablet", "ipad", "frigorifero", "congelatore", "lavatrice", "lavasciuga",
+  "asciugatrice", "forno da incasso", "forno elettrico", "microonde",
+  "piano cottura", "lavastoviglie", "aspirapolvere", "cuffie", "auricolari",
+  "console", "playstation", "ps5", "xbox", "stampante", "climatizzatore",
+  "condizionatore", "monitor", "smartwatch", "fotocamera", "soundbar",
+  "friggitrice", "elettrodomestic", "elettronica",
+];
+
+/** Specifiche elettronica dalla fonte, o null se il prodotto non è elettronica. */
+export function parseElectronicsSpec(texts: (string | undefined | null)[], price = 0, productText = ""): QuantityResult | null {
+  const joined = texts.filter(Boolean).join(" · ");
+  const t = ` ${joined.toLowerCase()} `;
+  const prod = ` ${productText.toLowerCase()} `;
+  const inches = t.match(/(\d{2,3})\s*(?:"|″|''|pollici\b|inch\b)/);
+  const storage = [...t.matchAll(/(\d+)\s*(gb|tb)\b/g)].slice(0, 2);
+  const hinted = ELECTRONICS_HINTS.some((h) => prod.includes(h) || t.includes(h));
+  // Pollici/GB/TB non esistono negli alimentari: bastano da soli.
+  if (!hinted && !inches && storage.length === 0) return null;
+
+  const specs: string[] = [];
+  if (inches) specs.push(`${inches[1]}"`);
+  for (const [label, re] of [["8K", /\b8k\b/], ["4K", /\b4k\b/], ["OLED", /\boled\b/], ["QLED", /\bqled\b/], ["Full HD", /full\s*hd/], ["UHD", /\buhd\b/]] as [string, RegExp][]) {
+    if (re.test(t)) specs.push(label);
+  }
+  for (const m of storage) specs.push(`${m[1]} ${m[2].toUpperCase()}`);
+  const watts = t.match(/(\d{2,4})\s*w\b/);
+  if (watts) specs.push(`${watts[1]} W`);
+  const btu = t.match(/(\d{4,5})\s*btu\b/);
+  if (btu) specs.push(`${btu[1]} BTU`);
+  if (/(frigorifero|congelatore|frigo)/.test(t)) {
+    const litres = t.match(/(\d{2,4})\s*(?:litri|l)\b/);
+    if (litres && Number(litres[1]) > 50) specs.push(`${litres[1]} L`);
+  }
+  if (/(lavatrice|lavasciuga|asciugatrice)/.test(t)) {
+    const load = t.match(/(\d{1,2}(?:[.,]\d)?)\s*kg\b/);
+    if (load) specs.push(`${load[1].replace(".", ",")} kg carico`);
+    const rpm = t.match(/(\d{3,4})\s*giri\b/);
+    if (rpm) specs.push(`${rpm[1]} giri`);
+  }
+  const energyClass = t.match(/classe(?:\s+energetica)?\s*[:\-]?\s*([a-g])\b/);
+  if (energyClass) specs.push(`Classe ${energyClass[1].toUpperCase()}`);
+
+  return {
+    value: 1, unit: "pz",
+    formatLabel: specs.length ? specs.join(" · ") : "1 pz",
+    confidence: "piece",
+    pricePerUnit: round2(price), pricePerUnitLabel: "€/pz",
+  };
+}
+
 /**
  * Cerca la quantità in tutti i testi forniti (formato, titolo, campi grezzi).
  * `price` serve solo per rilevare il caso ambiguo al taglio.
@@ -54,6 +111,11 @@ const UNIT_RE = "(kg|gr|grammi|hg|g|ml|cl|lt|litri|litro|l)";
 export function parseQuantityDetailed(texts: (string | undefined | null)[], price = 0, productText = ""): QuantityResult {
   const joined = texts.filter(Boolean).join(" · ");
   const t = ` ${joined.toLowerCase().replace(/×/g, "x")} `;
+
+  // Elettronica prima dei pesi: "lavatrice 8 kg" / "frigo 320 L" non devono
+  // diventare €/kg o €/L.
+  const electronics = parseElectronicsSpec(texts, price, productText);
+  if (electronics) return electronics;
 
   // Prezzo unitario dichiarato nella fonte (OCR volantino):
   // "700 g al kg Euro 0,99" / "0,69 al kg ... 4 kg al pz Euro 2,76" / "al Kg € 1,13"

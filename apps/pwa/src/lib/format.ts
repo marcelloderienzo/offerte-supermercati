@@ -67,9 +67,11 @@ export function cleanAddress(chain: string, address = "", city = ""): string {
   return a;
 }
 
+/** "Conad · Via Roma 10" — catena + indirizzo reale, senza duplicazioni. */
 export function storeLabel(o: ApiOffer): string {
   const a = cleanAddress(o.store.chain, o.store.address, o.store.city);
-  return a ? `${o.store.chain} · ${a}` : o.store.chain;
+  if (!a || norm(a) === norm(o.store.chain)) return o.store.chain;
+  return `${o.store.chain} · ${a}`;
 }
 
 export const eur = (n: number) => `€ ${n.toFixed(2).replace(".", ",")}`;
@@ -77,8 +79,14 @@ export const eur = (n: number) => `€ ${n.toFixed(2).replace(".", ",")}`;
 export const ppuLabel = (o: ApiOffer) =>
   `${o.pricePerUnit.toFixed(2).replace(".", ",")} ${o.pricePerUnitLabel}`;
 
-export const distLabel = (km?: number) =>
-  km === undefined || km === null ? "" : `~${km.toFixed(1).replace(".", ",")} km`;
+/**
+ * "1,4 km" se la distanza è da un negozio reale (estimated === false),
+ * "~1,4 km" se stimata o sconosciuta (dati vecchi senza il campo).
+ */
+export const distLabel = (km?: number, estimated?: boolean) =>
+  km === undefined || km === null || !Number.isFinite(km)
+    ? ""
+    : `${estimated === false ? "" : "~"}${km.toFixed(1).replace(".", ",")} km`;
 
 const MONTHS = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
 export function humanDate(iso: string): string {
@@ -140,7 +148,12 @@ export function normalizeOffer(o: ApiOffer): ApiOffer {
   if (format === "1 pz" && unitConfidence === "ambiguous") format = "Peso non indicato";
   return {
     ...o, brand, displayTitle: title, format, pricePerUnit, pricePerUnitLabel, unitConfidence,
-    store: { ...o.store, name: o.store.chain, address: cleanAddress(o.store.chain, o.store.address, o.store.city) },
+    store: {
+      ...o.store,
+      // Nome reale del negozio se presente (OSM), altrimenti la catena.
+      name: o.store.name?.trim() ? o.store.name : o.store.chain,
+      address: cleanAddress(o.store.chain, o.store.address, o.store.city),
+    },
   };
 }
 

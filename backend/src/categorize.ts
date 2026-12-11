@@ -68,7 +68,7 @@ export const ATOMIC_CATALOG: AtomicCategory[] = [
   { name: "Pesce surgelato", macro: "Surgelati", keywords: ["bastoncini di pesce", "filetti surgelati", "gamberi surgelati"] },
   { name: "Surgelati pronti", macro: "Surgelati", keywords: ["surgelato", "surgelati", "sofficini", "cotoletta surgelata"] },
   { name: "Detersivo", macro: "Casa", keywords: ["detersivo lavatrice", "detersivo per lavatrice", "detersivo"] },
-  { name: "Detersivo piatti", macro: "Casa", keywords: ["detersivo piatti", "lavastoviglie", "pastiglie lavastoviglie", "brillantante"] },
+  { name: "Detersivo piatti", macro: "Casa", keywords: ["detersivo piatti", "detersivo lavastoviglie", "pastiglie lavastoviglie", "brillantante"] },
   { name: "Ammorbidente", macro: "Casa", keywords: ["ammorbidente"] },
   { name: "Carta igienica", macro: "Casa", keywords: ["carta igienica"] },
   { name: "Carta cucina", macro: "Casa", keywords: ["carta cucina", "scottex", "tovaglioli", "fazzoletti di carta"] },
@@ -99,7 +99,31 @@ export const ATOMIC_CATALOG: AtomicCategory[] = [
   { name: "Detergente intimo", macro: "Igiene", keywords: ["detergente intimo", "salviette intime"] },
   { name: "Mozzarella di bufala", macro: "Latticini", keywords: ["mozzarella di bufala", "bufala campana", "burrata"] },
   { name: "Olio aromatizzato", macro: "Dispensa", keywords: ["olio al tartufo", "olio piccante", "olio aromatizzato"] },
-
+  // --- Elettronica (Fase 2): conflitti gestiti dalla priorità prodotto-testa
+  // ("Carta forno" resta Casa, "Forno da incasso" è Elettronica;
+  //  "Pastiglie lavastoviglie" resta Casa, "Lavastoviglie" è Elettronica).
+  { name: "TV", macro: "Elettronica", keywords: ["smart tv", "televisore", "tv oled", "tv qled", "tv uhd", "tv 4k", "oled tv", "qled tv", "tv"] },
+  { name: "Smartphone", macro: "Elettronica", keywords: ["smartphone", "iphone", "telefono cellulare", "cellulare"] },
+  { name: "Notebook", macro: "Elettronica", keywords: ["notebook", "laptop", "macbook", "chromebook", "computer portatile"] },
+  { name: "Tablet", macro: "Elettronica", keywords: ["tablet", "ipad"] },
+  { name: "Frigorifero", macro: "Elettronica", keywords: ["frigorifero combinato", "frigorifero side by side", "frigorifero", "frigo combinato", "congelatore", "freezer"] },
+  { name: "Lavatrice", macro: "Elettronica", keywords: ["lavatrice", "lavasciuga"] },
+  { name: "Asciugatrice", macro: "Elettronica", keywords: ["asciugatrice"] },
+  { name: "Forno", macro: "Elettronica", keywords: ["forno da incasso", "forno elettrico", "forno ventilato", "forno a microonde", "forno"] },
+  { name: "Microonde", macro: "Elettronica", keywords: ["microonde"] },
+  { name: "Piano cottura", macro: "Elettronica", keywords: ["piano cottura", "piano a induzione", "piano induzione", "piano a gas", "cucina a gas", "cucina elettrica"] },
+  { name: "Lavastoviglie", macro: "Elettronica", keywords: ["lavastoviglie da incasso", "lavastoviglie"] },
+  { name: "Aspirapolvere", macro: "Elettronica", keywords: ["robot aspirapolvere", "aspirapolvere", "scopa elettrica"] },
+  { name: "Cuffie", macro: "Elettronica", keywords: ["cuffie", "auricolari", "earbuds", "airpods"] },
+  { name: "Console", macro: "Elettronica", keywords: ["console giochi", "console", "playstation", "ps5", "xbox", "nintendo switch"] },
+  { name: "Stampante", macro: "Elettronica", keywords: ["stampante", "multifunzione inkjet", "stampante laser"] },
+  { name: "Climatizzatore", macro: "Elettronica", keywords: ["climatizzatore", "condizionatore", "climatizzatore split"] },
+  { name: "Monitor", macro: "Elettronica", keywords: ["monitor gaming", "monitor"] },
+  { name: "Smartwatch", macro: "Elettronica", keywords: ["smartwatch", "smart watch", "apple watch"] },
+  { name: "Fotocamera", macro: "Elettronica", keywords: ["fotocamera", "mirrorless", "reflex", "action cam", "videocamera"] },
+  { name: "Audio", macro: "Elettronica", keywords: ["soundbar", "altoparlante bluetooth", "cassa bluetooth", "home theatre", "home theater"] },
+  { name: "Piccoli elettrodomestici", macro: "Elettronica", keywords: ["friggitrice ad aria", "friggitrice", "macchina da caffè", "macchina caffè", "macchina per caffè", "tostapane", "frullatore", "impastatrice", "robot da cucina", "spremiagrumi", "bollitore elettrico", "ferro da stiro", "asciugacapelli", "phon", "rasoio elettrico", "spazzolino elettrico", "deumidificatore", "ventilatore", "stufa elettrica", "termoventilatore", "piastra per capelli", "epilatore", "tagliacapelli", "regolabarba", "piccoli elettrodomestici"] },
+  { name: "Informatica e accessori", macro: "Elettronica", keywords: ["tastiera", "mouse wireless", "ssd", "hard disk", "router", "powerbank", "caricabatterie", "webcam", "drone", "ebook reader", "kindle", "speaker bluetooth"] },
 ];
 
 // Indizi a livello macrocategoria per il fallback "Altro".
@@ -112,6 +136,7 @@ const MACRO_HINTS: { macro: MacroCategory; keywords: string[] }[] = [
   { macro: "Surgelati", keywords: ["surgelato", "surgelati", "congelato"] },
   { macro: "Casa", keywords: ["pulizia", "detergenza", "casalinghi"] },
   { macro: "Igiene", keywords: ["igiene", "cura persona", "cosmetica"] },
+  { macro: "Elettronica", keywords: ["elettronica", "elettrodomestici", "elettrodomestico", "informatica", "telefonia", "grandi elettrodomestici"] },
 ];
 
 const norm = (s: string) =>

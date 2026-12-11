@@ -9,7 +9,8 @@ export type MacroCategory =
   | "Ortofrutta"
   | "Surgelati"
   | "Casa"
-  | "Igiene";
+  | "Igiene"
+  | "Elettronica";
 
 export const MACRO_CATEGORIES: MacroCategory[] = [
   "Latticini",
@@ -20,6 +21,7 @@ export const MACRO_CATEGORIES: MacroCategory[] = [
   "Surgelati",
   "Casa",
   "Igiene",
+  "Elettronica",
 ];
 
 export interface AtomicCategory {
@@ -38,6 +40,8 @@ export interface Store {
   lat: number;
   lng: number;
   distanceKm?: number; // calcolata rispetto alla posizione utente
+  estimated?: boolean; // true = punto stimato vicino al centro città (coordinate NON del negozio)
+  source?: string; // "osm" = negozio reale OpenStreetMap; "estimated" = punto stimato
 }
 
 export interface Offer {
@@ -91,6 +95,57 @@ export interface OffersResponse {
   demo: boolean; // true = dataset fallback, NON dati live
   refreshedAt: string;
   chains: string[];
+  stores?: Store[]; // negozi reali OSM (source:"osm", estimated:false), se disponibili
+  flyers?: number; // volantini attivi usati nell'ultimo refresh
+}
+
+// --- Statistica di copertura (Fase 2): quante offerte grezze viste nelle
+// fonti lette sono state caricate, e perché le altre sono state scartate.
+// "discovered" = prodotti grezzi visti nelle pagine scaricate, NON un totale
+// reale PromoQui (che non conosciamo e non inventiamo).
+export interface DiscardReasons {
+  nonRiconosciuto: number; // categorizzazione fallita (fuori catalogo)
+  prezzoMancante: number;
+  duplicato: number;
+  volantinoScaduto: number; // gib in volantini scaduti scaricati e scartati
+  altro: number; // volantini futuri, cap superati, ecc.
+}
+
+export interface ChainCoverage {
+  chain: string;
+  sector: "supermercati" | "elettronica";
+  status: "ok" | "parziale" | "fallita";
+  discovered: number;
+  loaded: number;
+  discarded: number; // discovered - loaded
+  reasons: DiscardReasons;
+  reason: string; // spiegazione in italiano semplice
+  flyersFound: number;
+  flyersFetched: number; // scaricati e attivi (usati)
+  flyersExpired: number;
+  stores: number; // negozi OSM reali della catena
+  lastOkAt: string | null; // ora del refresh se loaded > 0
+  previousLoaded: number | null;
+  delta: number | null;
+}
+
+export interface CoverageReport {
+  generatedAt: string;
+  city: string;
+  totals: {
+    discovered: number;
+    loaded: number;
+    discarded: number;
+    duplicates: number; // duplicati rimossi (non sono una perdita)
+    uniqueDiscovered: number; // discovered - duplicates
+    coveragePct: number; // loaded/uniqueDiscovered * 100
+    chainsOk: number;
+    chainsPartial: number;
+    chainsFailed: number;
+    flyers: number;
+  };
+  previous: { loaded: number; delta: number; previousAt: string | null } | null;
+  byChain: ChainCoverage[];
 }
 
 export interface SuggestResponse {

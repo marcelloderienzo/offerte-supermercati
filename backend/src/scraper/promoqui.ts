@@ -4,28 +4,28 @@
 // Perché PromoQui "ci riesce": è ShopFully e riceve i volantini direttamente
 // dai retailer. Noi NON abbiamo quel feed: leggiamo le pagine pubbliche che
 // PromoQui stesso espone (stesso sito che chiunque apre nel browser) e
-// parsiamo i dati strutturati che quelle pagine già contengono (JSON-LD).
-// È lettura di pagine pubbliche lato server, con UA onesto, timeout e
-// ritardi educati — NON evasione anti-bot: niente CAPTCHA bypass, niente
-// headless stealth, niente proxy rotanti. Se PromoQui blocca o cambia
-// markup, il modulo ritorna un errore esplicito per catena (mai dati finti)
-// e il server resta sul fallback demo dichiarato.
-// Sorgenti provate, in ordine, per ogni catena:
-//   1. https://www.promoqui.it/<citta>/<slug>        (pagina volantino)
-//   2. https://api.promoqui.it/<citta>/<slug>         (mirror API pubblico)
-//   3. https://www.promoqui.it/<citta>/<slug>/volantino (variante)
-// Parser: JSON-LD (anche @graph), __NEXT_DATA__ embedded, Store/LocalBusiness
-// per indirizzi dei punti vendita. Prezzi accettati anche come stringhe
-// ("€ 0,99"). Coordinate: PromoQui espone indirizzi e distanze, NON lat/lng
-// nelle pagine lette — le coordinate sono approssimate attorno al centro
-// città con jitter deterministico per punto vendita (documentato; il livello
-// 1 ShopFully dà le coordinate reali). La distanza mostrata è quindi
-// "circa", non una misura GPS del negozio.
+// parsiamo i dati strutturati che quelle pagine già contengono
+// (__NEXT_DATA__ / JSON-LD). È lettura di pagine pubbliche lato server, con
+// UA onesto, timeout e ritardi educati (>=600 ms) — NON evasione anti-bot:
+// niente CAPTCHA bypass, niente headless stealth, niente proxy rotanti. Se
+// PromoQui blocca o cambia markup, il modulo ritorna un errore esplicito per
+// catena (mai dati finti) e il server resta sul fallback demo dichiarato.
+//
+// Fase 2 — VOLANTINI: la landing /<citta>/<slug> da sola mostra solo i gib
+// "hero" (e per Coop zero!): i prodotti veri stanno nelle pagine volantino
+// /volantino/<slug>/<id> (fino a ~50 gib ciascuna). Per ogni catena:
+//   1. landing dal primo alias utile (CHAIN_ALIASES);
+//   2. scoperta volantini da link href + retailerHeroFlyer.id + gib flyer_id;
+//   3. download max 6 volantini (id più recenti prima), scarto scaduti e
+//      troppo futuri (validFrom > oggi+7), dedup prodotto+prezzo+validTo.
+// Coordinate: PromoQui non espone lat/lng dei negozi — qui lo store è un
+// punto stimato vicino al centro città (estimated:true); providers/index lo
+// sostituisce col negozio OSM reale più vicino (vedi src/stores.ts).
 // ============================================================================
 import { categorizeWithFallback } from "../categorize.js";
 import { parseQuantityDetailed } from "../quantityParser.js";
 import { displayTitle, cleanBrand, cleanAddress } from "../textClean.js";
-import type { Offer, Store } from "../../../shared/types.js";
+import type { DiscardReasons, Offer, Store } from "../../../shared/types.js";
 
 export interface ScraperConfig {
   enabled: boolean;
@@ -45,7 +45,11 @@ const DEFAULT_CONFIG: Required<ScraperConfig> = {
   cacheTtlMs: 60 * 60 * 1000, // 1 ora
 };
 
-// Catene mappate su slug PromoQui (verificare sul sito: gli slug cambiano).
+// Catene mappate su slug PromoQui Roma (verificati 2026-12-11: retailer
+// presente in __NEXT_DATA__). Tuodì: nessuno slug valido (retailer undefined)
+// e Aldi: retailer presente ma nessun volantino Roma — restano in lista così
+// la coverage li riporta come falliti con prova, non spariscono in silenzio.
+// Satur escluso: fai-da-te/casa, prodotti non categorizzabili nel catalogo.
 export const CHAIN_SLUGS: Record<string, string> = {
   Conad: "conad-superstore",
   Coop: "coop",
@@ -59,14 +63,60 @@ export const CHAIN_SLUGS: Record<string, string> = {
   Todis: "todis",
   "Tuodì": "tuodi",
   Aldi: "aldi",
+  // Supermercati aggiunti Fase 2
+  Esselunga: "esselunga",
+  Despar: "despar",
+  Crai: "crai",
+  Famila: "famila",
+  "Decò": "deco",
+  Pewex: "pewex",
+  Emisfero: "emisfero",
+  "In's": "in-s",
+  Panorama: "panorama",
+  Sigma: "sigma",
+  "Dpiù": "dpiu",
+  Gala: "gala",
+  "ARD Discount": "ard-discount",
+  Prix: "prix",
+  Ipercoop: "ipercoop",
+  // Elettronica (Fase 2)
+  Unieuro: "unieuro",
+  MediaWorld: "mediaworld",
+  Euronics: "euronics",
+  Expert: "expert",
+  Trony: "trony",
+  Comet: "comet",
+  Bruno: "bruno",
+  Gaer: "gaer",
 };
+
+export const ELECTRONICS_CHAINS = new Set([
+  "Unieuro", "MediaWorld", "Euronics", "Expert", "Trony", "Comet", "Bruno", "Gaer",
+]);
+
+export function sectorOf(chain: string): "supermercati" | "elettronica" {
+  return ELECTRONICS_CHAINS.has(chain) ? "elettronica" : "supermercati";
+}
+
+/** Slug landing alternativi da provare in ordine (primo utile vince).
+ *  Servono anche a riconoscere i link /volantino/<slug>/<id> della catena. */
+export const CHAIN_ALIASES: Record<string, string[]> = {
+  Conad: ["conad-superstore", "conad", "conad-city"],
+  Carrefour: ["carrefour", "carrefour-ipermercati", "carrefour-market", "carrefour-express"],
+  Penny: ["penny-market", "penny"],
+  Coop: ["coop"],
+};
+
+export function aliasesOf(chain: string): string[] {
+  return CHAIN_ALIASES[chain] ?? (CHAIN_SLUGS[chain] ? [CHAIN_SLUGS[chain]] : []);
+}
 
 // Centro città di fallback per le coordinate approssimate (Roma di default).
 export const CITY_CENTERS: Record<string, { lat: number; lng: number }> = {
   roma: { lat: 41.9028, lng: 12.4964 },
 };
 
-const cache = new Map<string, { at: number; offers: Offer[] }>();
+const cache = new Map<string, { at: number; result: ChainFetchResult }>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class PromoQuiError extends Error {
@@ -81,6 +131,123 @@ export function parsePrice(raw: unknown): number | null {
   }
   return null;
 }
+
+/** Chiave dedup prodotto: minuscolo, senza accenti/punteggiatura. */
+export function normalizeProductKey(name: string): string {
+  return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+// ---------------------------------------------------------------------------
+// __NEXT_DATA__: estrazione, pageInfo, meta volantino, link volantini
+// ---------------------------------------------------------------------------
+
+export function extractNextData(html: string): unknown | null {
+  const m = html.match(/<script[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!m) return null;
+  try { return JSON.parse(m[1]); } catch { return null; }
+}
+
+function findPageInfo(node: unknown, depth = 0): Record<string, unknown> | null {
+  if (depth > 8 || !node || typeof node !== "object") return null;
+  const o = node as Record<string, unknown>;
+  if (o.pageInfo && typeof o.pageInfo === "object") return o.pageInfo as Record<string, unknown>;
+  if (o.flyer || o.retailerHeroFlyer) return o;
+  for (const v of Object.values(o)) {
+    const found = findPageInfo(v, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+export interface FlyerMeta {
+  id: number | null;
+  title: string;
+  validFrom: string; // ISO date o ""
+  validTo: string;
+  retailer: string;
+}
+
+/** Meta del volantino da pageInfo.flyer (pagina volantino) o
+ *  pageInfo.retailerHeroFlyer (landing). Null se assenti entrambi. */
+export function parseFlyerMeta(html: string): FlyerMeta | null {
+  const data = extractNextData(html);
+  if (!data) return null;
+  const pageInfo = findPageInfo(data);
+  if (!pageInfo) return null;
+  const flyer = (pageInfo.flyer ?? pageInfo.retailerHeroFlyer) as Record<string, unknown> | undefined;
+  if (!flyer || typeof flyer !== "object") return null;
+  const retailer = (pageInfo.retailer ?? flyer.retailer) as Record<string, unknown> | undefined;
+  const date = (v: unknown) => (typeof v === "string" ? v.slice(0, 10) : "");
+  return {
+    id: Number.isFinite(Number(flyer.id)) && flyer.id != null ? Number(flyer.id) : null,
+    title: String(flyer.title ?? ""),
+    validFrom: date(flyer.start_date ?? flyer.startDate ?? flyer.validFrom),
+    validTo: date(flyer.end_date ?? flyer.endDate ?? flyer.validTo),
+    retailer: String(retailer?.name ?? ""),
+  };
+}
+
+export interface FlyerLink { slug: string; id: number; url: string }
+
+/** Scopre i volantini di una catena da una pagina landing: link href
+ *  /volantino/<alias>/<id>, retailerHeroFlyer.id e flyer_id dei gib.
+ *  Dedup per id (lo stesso volantino via slug diversi conta una volta). */
+export function parseFlyerLinks(html: string, chain: string): FlyerLink[] {
+  const aliases = new Set(aliasesOf(chain));
+  const primary = CHAIN_SLUGS[chain] ?? [...aliases][0] ?? "";
+  const byId = new Map<number, FlyerLink>();
+  const add = (slug: string, id: number) => {
+    if (!slug || !Number.isFinite(id) || id <= 0 || byId.has(id)) return;
+    byId.set(id, { slug, id, url: `https://www.promoqui.it/volantino/${slug}/${id}` });
+  };
+  const data = extractNextData(html);
+  // 1) Hero flyer PRIMO: è il volantino principale attivo (gli id più alti
+  //    possono essere anteprime future o cataloghi senza prodotti, es. Conad).
+  if (data) {
+    const pageInfo = findPageInfo(data);
+    const hero = pageInfo?.retailerHeroFlyer as Record<string, unknown> | undefined;
+    if (hero?.id != null) add(primary, Number(hero.id));
+  }
+  // 2) Link href (anche con \/ escapati dentro JSON embedded)
+  const unescaped = html.replace(/\\\//g, "/");
+  for (const m of unescaped.matchAll(/\/volantino\/([a-z0-9-]+)\/(\d+)/gi)) {
+    if (aliases.has(m[1].toLowerCase())) add(m[1].toLowerCase(), Number(m[2]));
+  }
+  // 3) flyer_id dei gib in tutto __NEXT_DATA__ (Penny: gib fuori da pageInfo).
+  //    Solo oggetti-gib veri (title + settings.price): gli oggetti-volantino
+  //    crossell di altre catene non hanno settings.price e restano fuori.
+  if (data) {
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (node && typeof node === "object") {
+        const o = node as Record<string, unknown>;
+        const settings = o.settings as Record<string, unknown> | undefined;
+        if (typeof o.title === "string" && settings && typeof settings.price === "string" && o.flyer_id != null) {
+          add(primary, Number(o.flyer_id));
+        }
+        for (const v of Object.values(o)) walk(v);
+      }
+    };
+    walk(data);
+  }
+  return [...byId.values()];
+}
+
+const isoDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
+
+/** Stato di validità di un volantino rispetto a oggi. */
+export function flyerValidity(meta: FlyerMeta | null, today = isoDay()): "active" | "expired" | "future" | "unknown" {
+  if (!meta || (!meta.validFrom && !meta.validTo)) return "unknown";
+  if (meta.validTo && meta.validTo < today) return "expired";
+  const limit = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10);
+  if (meta.validFrom && meta.validFrom > limit) return "future";
+  return "active";
+}
+
+// ---------------------------------------------------------------------------
+// Parsing offerte (gib + JSON-LD) con conteggio scarti per la coverage
+// ---------------------------------------------------------------------------
 
 /** Solo campi grezzi utili per peso/formato: titolo, descrizione, OCR del
  *  volantino (google_vision_text: "300 g al kg Euro 5,30"), categoria condivisa.
@@ -114,38 +281,52 @@ function jitter(lat: number, lng: number, seed: string): { lat: number; lng: num
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) % 100000;
   const dLat = (((h % 100) / 100) - 0.5) * 0.06; // ±~3,3 km
-  const dLng = ((((h >> 3) % 100) / 100) - 0.5) * 0.08; // ±~3 km: i negozi restano nel raggio di 10 km dal centro città
+  const dLng = ((((h >> 3) % 100) / 100) - 0.5) * 0.08; // ±~3 km
   return { lat: Math.round((lat + dLat) * 10000) / 10000, lng: Math.round((lng + dLng) * 10000) / 10000 };
 }
 
-function offerFromItem(item: Record<string, unknown>, chain: string, city: string, sourceUrl: string, idx: number, stores: Store[]): Offer | null {
+type DiscardReason = keyof DiscardReasons;
+const emptyReasons = (): DiscardReasons =>
+  ({ nonRiconosciuto: 0, prezzoMancante: 0, duplicato: 0, volantinoScaduto: 0, altro: 0 });
+function addReasons(into: DiscardReasons, from: DiscardReasons) {
+  for (const k of Object.keys(into) as DiscardReason[]) into[k] += from[k];
+}
+
+function estimatedStore(chain: string, city: string, idx: number, address = "", lat = 0, lng = 0): Store {
+  return {
+    id: `${chain}-${city}-${idx}`, chain, name: chain, address, city, cap: "",
+    lat, lng, estimated: true, source: "estimated",
+  };
+}
+
+function offerFromItem(item: Record<string, unknown>, chain: string, city: string, sourceUrl: string, idx: number, stores: Store[]): { offer: Offer | null; reason?: DiscardReason } {
   const graphName = (item.itemOffered ?? {}) as Record<string, unknown>;
   const name: string | undefined = (item.name as string) ?? (graphName.name as string);
   const offersRaw = item.offers as Record<string, unknown> | Record<string, unknown>[] | undefined;
   const offerObj = Array.isArray(offersRaw) ? offersRaw[0] : offersRaw;
   const price = parsePrice(offerObj?.price ?? item.price);
-  if (!name || price === null) return null;
+  if (!name) return { offer: null, reason: "altro" };
+  if (price === null) return { offer: null, reason: "prezzoMancante" };
   const cat = categorizeWithFallback(name);
-  if (!cat) return null;
+  if (!cat) return { offer: null, reason: "nonRiconosciuto" };
   const brand = cleanBrand(String(((item.brand as Record<string, unknown>)?.name as string) ?? (item.brand as string) ?? ""));
-  const raw = rawStrings(item).join(" \u00b7 ");
+  const raw = rawStrings(item).join(" · ");
   const qty = parseQuantityDetailed([String(offerObj?.description ?? item.description ?? ""), name, raw], price, name);
-  const format = qty.formatLabel;
   const oldPrice = parsePrice(offerObj?.listPrice ?? (offerObj as Record<string, unknown> | undefined)?.highPrice);
-  const store = stores.length ? stores[idx % stores.length] : {
-    id: `${chain}-${city}`, chain, name: chain, address: "", city, cap: "", lat: 0, lng: 0,
-  };
+  const store = stores.length ? stores[idx % stores.length] : estimatedStore(chain, city, 0);
   return {
-    id: `pq-${chain}-${idx}`,
-    atomic: cat.atomic, macro: cat.macro, product: name,
-    displayTitle: displayTitle(name, brand), brand,
-    format, quantityValue: qty.value, quantityUnit: qty.unit, price, unitConfidence: qty.confidence,
-    ...(oldPrice && oldPrice > price ? { oldPrice, discountPct: Math.round((1 - price / oldPrice) * 100) } : {}),
-    pricePerUnit: qty.pricePerUnit, pricePerUnitLabel: qty.pricePerUnitLabel,
-    store,
-    validFrom: String(offerObj?.validFrom ?? item.validFrom ?? ""),
-    validTo: String(offerObj?.priceValidUntil ?? offerObj?.validThrough ?? item.validTo ?? ""),
-    source: "promoqui", sourceUrl,
+    offer: {
+      id: `pq-${chain}-${idx}`,
+      atomic: cat.atomic, macro: cat.macro, product: name,
+      displayTitle: displayTitle(name, brand), brand,
+      format: qty.formatLabel, quantityValue: qty.value, quantityUnit: qty.unit, price, unitConfidence: qty.confidence,
+      ...(oldPrice && oldPrice > price ? { oldPrice, discountPct: Math.round((1 - price / oldPrice) * 100) } : {}),
+      pricePerUnit: qty.pricePerUnit, pricePerUnitLabel: qty.pricePerUnitLabel,
+      store,
+      validFrom: String(offerObj?.validFrom ?? item.validFrom ?? "").slice(0, 10),
+      validTo: String(offerObj?.priceValidUntil ?? offerObj?.validThrough ?? item.validTo ?? "").slice(0, 10),
+      source: "promoqui", sourceUrl,
+    },
   };
 }
 
@@ -163,70 +344,110 @@ function walkJson(node: unknown, out: Record<string, unknown>[]): void {
  * Oggetti "gib" di ShopFully/PromoQui dentro __NEXT_DATA__:
  * { title, settings: { price: "€ 11.40", sale: "-25.97%",
  *   starting_price: { digits: "15.40" }, brand: ... }, flyer_id }
- * Sono i prodotti in evidenza del volantino (retailerHeroFlyerGibs,
- * flyerGibsData.flyerGibs, topOffers). `categorize()` scarta i non alimentari.
+ * Sono i prodotti del volantino (retailerHeroFlyerGibs,
+ * apiResources.flyerGibsData.flyerGibs, topOffers). Raccogliamo anche i gib
+ * SENZA prezzo: servono alla coverage (motivo prezzoMancante).
  */
 function walkGibs(node: unknown, out: Record<string, unknown>[]): void {
   if (Array.isArray(node)) { for (const v of node) walkGibs(v, out); return; }
   if (node && typeof node === "object") {
     const o = node as Record<string, unknown>;
     const settings = o.settings as Record<string, unknown> | undefined;
-    if (typeof o.title === "string" && settings && typeof settings.price === "string") out.push(o);
+    // Discriminante prodotto vs oggetto-volantino (che ha anch'esso
+    // title+settings ma retailer_id/start_date, es. crossellFlyers):
+    // il gib prodotto ha flyer_id oppure settings.price.
+    if (typeof o.title === "string" && o.title.trim() && settings && typeof settings === "object"
+      && (o.flyer_id != null || settings.price !== undefined)) out.push(o);
     for (const v of Object.values(o)) walkGibs(v, out);
   }
 }
 
-function offerFromGib(gib: Record<string, unknown>, chain: string, city: string, sourceUrl: string, idx: number, stores: Store[], validFrom: string, validTo: string): Offer | null {
+function offerFromGib(gib: Record<string, unknown>, chain: string, city: string, sourceUrl: string, idx: number, stores: Store[], validFrom: string, validTo: string): { offer: Offer | null; reason?: DiscardReason } {
   const name = String(gib.title ?? "");
   const settings = (gib.settings ?? {}) as Record<string, unknown>;
   const price = parsePrice(settings.price);
-  if (!name || price === null) return null;
-  const cat = categorizeWithFallback(`${name} ${String(settings.shared_category ?? "")}`);
-  if (!cat) return null; // non alimentare / non in catalogo: scartato, non inventato
+  if (!name) return { offer: null, reason: "altro" };
+  if (price === null) return { offer: null, reason: "prezzoMancante" };
+  // productCategoryName del gib (es. "Aspirapolvere", "Mozzarella") aiuta
+  // quando il titolo è solo marca+modello; la priorità prodotto-testa
+  // protegge dai conflitti col titolo.
+  const cat = categorizeWithFallback(`${name} ${String(settings.shared_category ?? "")} ${String(gib.productCategoryName ?? "")}`);
+  if (!cat) return { offer: null, reason: "nonRiconosciuto" }; // fuori catalogo: scartato, non inventato
   const brandRaw = settings.brand as Record<string, unknown> | string | undefined;
   const brand = cleanBrand(typeof brandRaw === "string" ? brandRaw : String((brandRaw?.name as string) ?? (gib.brand as string) ?? ""));
-  const raw = rawStrings(gib).join(" \u00b7 ");
+  const raw = rawStrings(gib).join(" · ");
   const qty = parseQuantityDetailed([name, raw], price, name);
-  const format = qty.formatLabel;
   const starting = (settings.starting_price ?? {}) as Record<string, unknown>;
   const oldPrice = parsePrice(starting.digits);
-  const store = stores.length ? stores[idx % stores.length] : {
-    id: `${chain}-${city}`, chain, name: chain, address: "", city, cap: "", lat: 0, lng: 0,
-  };
+  const store = stores.length ? stores[idx % stores.length] : estimatedStore(chain, city, 0);
   return {
-    id: `pq-${chain}-${idx}`,
-    atomic: cat.atomic, macro: cat.macro, product: name,
-    displayTitle: displayTitle(name, brand), brand,
-    format, quantityValue: qty.value, quantityUnit: qty.unit, price, unitConfidence: qty.confidence,
-    ...(oldPrice && oldPrice > price ? { oldPrice, discountPct: Math.round((1 - price / oldPrice) * 100) } : {}),
-    pricePerUnit: qty.pricePerUnit, pricePerUnitLabel: qty.pricePerUnitLabel,
-    store, validFrom, validTo, source: "promoqui", sourceUrl,
+    offer: {
+      id: `pq-${chain}-${idx}`,
+      atomic: cat.atomic, macro: cat.macro, product: name,
+      displayTitle: displayTitle(name, brand), brand,
+      format: qty.formatLabel, quantityValue: qty.value, quantityUnit: qty.unit, price, unitConfidence: qty.confidence,
+      ...(oldPrice && oldPrice > price ? { oldPrice, discountPct: Math.round((1 - price / oldPrice) * 100) } : {}),
+      pricePerUnit: qty.pricePerUnit, pricePerUnitLabel: qty.pricePerUnitLabel,
+      store, validFrom, validTo, source: "promoqui", sourceUrl,
+    },
   };
 }
 
-/** Estrae offerte da JSON-LD (anche @graph), __NEXT_DATA__ e JSON embedded. */
-export function parseVolantino(html: string, chain: string, city: string, sourceUrl: string): Offer[] {
+export interface ParseDetailed {
+  offers: Offer[];
+  raw: number; // gib/item con titolo visti, prima di categorizzazione/dedup
+  discarded: DiscardReasons; // raw = offers.length + somma(discarded)
+}
+
+/** Estrae offerte da JSON-LD (anche @graph), __NEXT_DATA__ e JSON embedded,
+ *  contando gli scarti per motivo (coverage). Validità gib dal meta del
+ *  volantino (pageInfo.flyer / retailerHeroFlyer), non dal primo start_date
+ *  trovato a caso nella pagina. Cap 200 offerte per pagina. */
+export function parseVolantinoDetailed(html: string, chain: string, city: string, sourceUrl: string): ParseDetailed {
   const center = CITY_CENTERS[city.toLowerCase()] ?? { lat: 41.9028, lng: 12.4964 };
   const addresses = parseStoreAddresses(html, city);
   const stores: Store[] = addresses.map((address, i) => {
     const c = jitter(center.lat, center.lng, `${chain}-${address}`);
-    return { id: `${chain}-${city}-${i}`, chain, name: chain, address: cleanAddress(chain, address, city), city, cap: "", lat: c.lat, lng: c.lng };
+    return estimatedStore(chain, city, i, cleanAddress(chain, address, city), c.lat, c.lng);
   });
   if (stores.length === 0) {
-    // La pagina non elenca indirizzi (es. Eurospin, Penny): un punto vendita
-    // di default vicino al centro città, MAI lat/lng 0 (che verrebbe filtrato
-    // fuori dal raggio). Distanza approssimata, dichiarata nel README.
+    // La pagina non elenca indirizzi: punto stimato vicino al centro città,
+    // MAI lat/lng 0. Verrà sostituito dal negozio OSM reale se esiste.
     const c = jitter(center.lat, center.lng, `${chain}-default`);
-    stores.push({ id: `${chain}-${city}-0`, chain, name: chain, address: "", city, cap: "", lat: c.lat, lng: c.lng });
+    stores.push(estimatedStore(chain, city, 0, "", c.lat, c.lng));
   }
   const offers: Offer[] = [];
+  const discarded = emptyReasons();
+  let raw = 0;
   const seen = new Set<string>();
-  const push = (item: Record<string, unknown>) => {
-    const o = offerFromItem(item, chain, city, sourceUrl, offers.length, stores);
-    if (!o) return;
-    const key = `${o.product}|${o.price}`;
-    if (seen.has(key)) return;
+  // Lo stesso gib è ripetuto in più sezioni della pagina (flyerGibs,
+  // topOffers, hero...): per la coverage conta UNA volta per pagina,
+  // altrimenti "discovered" sarebbe gonfiato dalla ripetizione JSON.
+  // I duplicati tra pagine diverse (landing vs volantino) restano
+  // conteggiati come duplicato nel merge di fetchChainOffersDetailed.
+  const seenRaw = new Set<string>();
+  const isRawDuplicate = (name: string, priceRaw: unknown) => {
+    const k = `${normalizeProductKey(name)}|${String(priceRaw ?? "")}`;
+    if (seenRaw.has(k)) return true;
+    seenRaw.add(k);
+    return false;
+  };
+  const accept = (o: Offer | null, reason?: DiscardReason) => {
+    if (!o) { discarded[reason ?? "altro"]++; return; }
+    const key = `${normalizeProductKey(o.product)}|${o.price}|${o.validTo}`;
+    if (seen.has(key)) { discarded.duplicato++; return; }
+    if (offers.length >= 200) { discarded.altro++; return; }
     seen.add(key); offers.push(o);
+  };
+  const pushItem = (item: Record<string, unknown>) => {
+    const name = (item.name as string) ?? ((item.itemOffered as Record<string, unknown>)?.name as string);
+    if (!name) return; // non è un prodotto: non conta nel raw
+    const offersRaw = item.offers as Record<string, unknown> | Record<string, unknown>[] | undefined;
+    const priceRaw = (Array.isArray(offersRaw) ? offersRaw[0] : offersRaw)?.price ?? item.price;
+    if (isRawDuplicate(name, priceRaw)) return;
+    raw++;
+    const r = offerFromItem(item, chain, city, sourceUrl, offers.length, stores);
+    accept(r.offer, r.reason);
   };
 
   // 1) JSON-LD
@@ -244,39 +465,46 @@ export function parseVolantino(html: string, chain: string, city: string, source
         }
       };
       collect(data);
-      for (const it of items) push(it as Record<string, unknown>);
+      for (const it of items) {
+        const o = it as Record<string, unknown>;
+        if (o.offers !== undefined || o.price !== undefined || o["@type"] === "Product") pushItem(o);
+      }
     } catch { /* blocco non valido: si salta */ }
   }
-  // 2) __NEXT_DATA__ (pagine Next.js: prodotti "gib" del volantino embedded)
-  const nextMatch = html.match(/<script[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
-  if (nextMatch) {
-    try {
-      const data = JSON.parse(nextMatch[1]);
-      // Validità del volantino hero (es. start_date 2026-12-01 / end_date 2026-12-31).
-      const validFrom = nextMatch[1].match(/"start_date"\s*:\s*"([^"]+)"/)?.[1]?.slice(0, 10) ?? "";
-      const validTo = nextMatch[1].match(/"end_date"\s*:\s*"([^"]+)"/)?.[1]?.slice(0, 10) ?? "";
-      const gibs: Record<string, unknown>[] = [];
-      walkGibs(data, gibs);
-      for (const gib of gibs) {
-        const o = offerFromGib(gib, chain, city, sourceUrl, offers.length, stores, validFrom, validTo);
-        if (!o) continue;
-        const key = `${o.product}|${o.price}`;
-        if (seen.has(key)) continue;
-        seen.add(key); offers.push(o);
-      }
-      // Fallback generico nome+prezzo (altre forme di JSON embedded).
-      const found: Record<string, unknown>[] = [];
-      walkJson(data, found); found.forEach(push);
-    } catch { /* ignora */ }
+  // 2) __NEXT_DATA__ (gib del volantino + fallback generico nome+prezzo)
+  const data = extractNextData(html);
+  if (data) {
+    const meta = parseFlyerMeta(html);
+    const validFrom = meta?.validFrom ?? "";
+    const validTo = meta?.validTo ?? "";
+    const gibs: Record<string, unknown>[] = [];
+    walkGibs(data, gibs);
+    for (const gib of gibs) {
+      if (isRawDuplicate(String(gib.title ?? ""), (gib.settings as Record<string, unknown>)?.price)) continue;
+      raw++;
+      const r = offerFromGib(gib, chain, city, sourceUrl, offers.length, stores, validFrom, validTo);
+      accept(r.offer, r.reason);
+    }
+    const found: Record<string, unknown>[] = [];
+    walkJson(data, found);
+    found.forEach(pushItem);
   }
-  // 3) Altri JSON embedded con "price" (fallback generico, solo oggetti con nome)
-  if (offers.length === 0) {
+  // 3) Altri JSON embedded con "price" (solo se non abbiamo visto nulla)
+  if (raw === 0) {
     for (const m of html.matchAll(/\{[^{}]*"price"\s*:\s*["']?[\d.,]+[^{}]*\}/g)) {
-      try { push(JSON.parse(m[0])); } catch { /* ignora */ }
+      try { pushItem(JSON.parse(m[0])); } catch { /* ignora */ }
     }
   }
-  return offers.slice(0, 100); // max 100 per catena per refresh
+  return { offers, raw, discarded };
 }
+
+export function parseVolantino(html: string, chain: string, city: string, sourceUrl: string): Offer[] {
+  return parseVolantinoDetailed(html, chain, city, sourceUrl).offers;
+}
+
+// ---------------------------------------------------------------------------
+// Fetch per catena: landing (alias) + volantini attivi
+// ---------------------------------------------------------------------------
 
 async function fetchText(url: string, cfg: Required<ScraperConfig>): Promise<string> {
   const ctrl = new AbortController();
@@ -294,47 +522,170 @@ async function fetchText(url: string, cfg: Required<ScraperConfig>): Promise<str
   } finally { clearTimeout(t); }
 }
 
-export interface ChainResult { chain: string; offers: number; urlsTried: string[]; error?: string }
+export interface ChainResult {
+  chain: string;
+  sector: "supermercati" | "elettronica";
+  offers: number; // = loaded
+  urlsTried: string[];
+  error?: string;
+  flyersFound: number;
+  flyersFetched: number; // scaricati e attivi (usati)
+  flyersExpired: number;
+  rawProducts: number; // grezzi visti nelle pagine scaricate (incl. volantini scaduti)
+  discarded: number; // rawProducts - offers
+  reasons: DiscardReasons;
+  status: "ok" | "parziale" | "fallita";
+  reason: string; // italiano semplice, per l'utente
+  lastOkAt: string | null;
+}
 
-/** Scarica le offerte di una catena provando più URL; ritorna anche gli URL provati. */
+export interface ChainFetchResult extends Omit<ChainResult, "chain" | "sector" | "offers"> {
+  offers: Offer[];
+}
+
+/** Scarica le offerte di una catena; ritorna anche gli URL provati. */
 export async function fetchChainOffers(chain: string, city: string, cfg: Partial<ScraperConfig> = {}): Promise<Offer[]> {
   const r = await fetchChainOffersDetailed(chain, city, cfg);
   if (r.error) throw new PromoQuiError(r.error);
   return r.offers;
 }
 
-export async function fetchChainOffersDetailed(chain: string, city: string, cfg: Partial<ScraperConfig> = {}): Promise<{ offers: Offer[]; urlsTried: string[]; error?: string }> {
+const MAX_FLYERS_PER_CHAIN = 6;
+const MAX_OFFERS_PER_CHAIN = 600;
+
+export async function fetchChainOffersDetailed(chain: string, city: string, cfg: Partial<ScraperConfig> = {}): Promise<ChainFetchResult> {
   const c = { ...DEFAULT_CONFIG, ...cfg };
-  if (!c.enabled) return { offers: [], urlsTried: [], error: "Scraper PromoQui disattivato: imposta PROMOQUI_ENABLED=true (o rimuovi PROMOQUI_ENABLED=false)" };
-  const slug = CHAIN_SLUGS[chain];
-  if (!slug) return { offers: [], urlsTried: [], error: `Catena non mappata su PromoQui: ${chain}` };
+  const base: ChainFetchResult = {
+    offers: [], urlsTried: [], flyersFound: 0, flyersFetched: 0, flyersExpired: 0,
+    rawProducts: 0, discarded: 0, reasons: emptyReasons(),
+    status: "fallita", reason: "", lastOkAt: null,
+  };
+  if (!c.enabled) return { ...base, error: "Scraper PromoQui disattivato: imposta PROMOQUI_ENABLED=true (o rimuovi PROMOQUI_ENABLED=false)", reason: "Fonte disattivata" };
+  const aliases = aliasesOf(chain);
+  if (!aliases.length) return { ...base, error: `Catena non mappata su PromoQui: ${chain}`, reason: "Catena non mappata sulla fonte" };
   const key = `${chain}:${city.toLowerCase()}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < c.cacheTtlMs) return { offers: hit.offers, urlsTried: [`cache:${key}`] };
+  if (hit && Date.now() - hit.at < c.cacheTtlMs) return { ...hit.result, urlsTried: [`cache:${key}`] };
 
   const citySlug = encodeURIComponent(city.toLowerCase());
-  const urls = [
-    `${c.baseUrl}/${citySlug}/${slug}`,
-    `https://api.promoqui.it/${citySlug}/${slug}`,
-    `${c.baseUrl}/${citySlug}/${slug}/volantino`,
-  ];
+  const urlsTried: string[] = [];
   const errors: string[] = [];
-  for (const url of urls) {
+  const reasons = emptyReasons();
+  let rawProducts = 0;
+  let requests = 0;
+  const get = async (url: string): Promise<string> => {
+    if (requests > 0) await sleep(c.delayMs); // scraping gentile
+    requests++;
+    urlsTried.push(url);
+    return fetchText(url, c);
+  };
+  // Accumula una pagina scaricata; se il volantino è scaduto/futuro le sue
+  // offerte contano come scartate (volantinoScaduto/altro), mai caricate.
+  const absorb = (detailed: ParseDetailed, validity: ReturnType<typeof flyerValidity>): Offer[] => {
+    rawProducts += detailed.raw;
+    addReasons(reasons, detailed.discarded);
+    if (validity === "expired") { reasons.volantinoScaduto += detailed.offers.length; return []; }
+    if (validity === "future") { reasons.altro += detailed.offers.length; return []; }
+    return detailed.offers;
+  };
+
+  // 1) Landing: primo alias utile (prodotti grezzi o volantini scoperti).
+  let landingFetched = false;
+  let landingOffers: Offer[] = [];
+  let flyerLinks: FlyerLink[] = [];
+  for (const slug of aliases) {
+    const url = `${c.baseUrl}/${citySlug}/${slug}`;
     try {
-      const html = await fetchText(url, c);
-      const offers = parseVolantino(html, chain, city, url);
-      await sleep(c.delayMs);
-      if (offers.length > 0) {
-        cache.set(key, { at: Date.now(), offers });
-        return { offers, urlsTried: urls.slice(0, urls.indexOf(url) + 1) };
+      const html = await get(url);
+      landingFetched = true;
+      const links = parseFlyerLinks(html, chain);
+      const detailed = parseVolantinoDetailed(html, chain, city, url);
+      if (detailed.raw === 0 && links.length === 0) {
+        errors.push(`${url} -> HTTP 200 ma 0 prodotti e 0 volantini (retailer assente o pagina vuota)`);
+        continue;
       }
-      errors.push(`${url} -> HTTP 200 ma 0 offerte strutturate (JSON-LD/__NEXT_DATA__ assenti o senza prezzi)`);
+      flyerLinks = links;
+      landingOffers = absorb(detailed, flyerValidity(parseFlyerMeta(html)));
+      break;
     } catch (e) {
       errors.push((e as Error).message);
     }
-    await sleep(c.delayMs);
   }
-  return { offers: [], urlsTried: urls, error: errors.join(" | ") };
+
+  // 2) Volantini: hero (primo link) prima, poi id più recenti; max 6 utili,
+  //    fino a 10 tentativi se alcuni volantini sono vuoti/scaduti.
+  const sorted = flyerLinks.length
+    ? [flyerLinks[0], ...flyerLinks.slice(1).sort((a, b) => b.id - a.id)]
+    : [];
+  let flyersFetched = 0;
+  let flyersExpired = 0;
+  let flyerErrors = 0;
+  let flyerAttempts = 0;
+  const flyerOffers: Offer[] = [];
+  for (const link of sorted) {
+    if (flyersFetched >= MAX_FLYERS_PER_CHAIN || flyerAttempts >= 10) break;
+    flyerAttempts++;
+    const url = `${c.baseUrl}/volantino/${link.slug}/${link.id}`;
+    try {
+      const html = await get(url);
+      const validity = flyerValidity(parseFlyerMeta(html));
+      const detailed = parseVolantinoDetailed(html, chain, city, url);
+      const usable = absorb(detailed, validity);
+      if (validity === "expired") flyersExpired++;
+      else if (validity !== "future" && detailed.raw > 0) { flyersFetched++; flyerOffers.push(...usable); }
+    } catch (e) {
+      flyerErrors++;
+      errors.push((e as Error).message);
+    }
+  }
+
+  // 3) Dedup landing+volantini e cap per catena.
+  const seen = new Set<string>();
+  const offers: Offer[] = [];
+  for (const o of [...landingOffers, ...flyerOffers]) {
+    const k = `${chain}|${normalizeProductKey(o.product)}|${o.price}|${o.validTo}`;
+    if (seen.has(k)) { reasons.duplicato++; continue; }
+    if (offers.length >= MAX_OFFERS_PER_CHAIN) { reasons.altro++; continue; }
+    seen.add(k);
+    offers.push({ ...o, id: `pq-${chain}-${offers.length}` });
+  }
+
+  const loaded = offers.length;
+  const discarded = rawProducts - loaded;
+  let status: ChainResult["status"];
+  let reason: string;
+  if (loaded > 0) {
+    // I duplicati non sono una perdita (stesso prodotto in più volantini):
+    // "molti scartati" guarda solo gli scarti veri.
+    const manyDiscarded = rawProducts > 0 && (discarded - reasons.duplicato) / rawProducts >= 0.5;
+    status = manyDiscarded || flyerErrors > 0 ? "parziale" : "ok";
+    reason = status === "ok"
+      ? "Offerte caricate dai volantini attivi"
+      : flyerErrors > 0
+        ? "Offerte caricate, ma alcuni volantini non sono stati letti"
+        : "Offerte caricate, ma molti prodotti grezzi sono stati scartati";
+  } else {
+    status = "fallita";
+    if (!landingFetched) reason = "Fonte non raggiungibile";
+    else if (flyerLinks.length === 0 && rawProducts === 0) reason = `Nessun volantino attivo a ${city}`;
+    else if (flyersExpired > 0 && reasons.volantinoScaduto > 0 && reasons.nonRiconosciuto === 0) reason = "Volantini scaduti, nessuno attivo";
+    else if (reasons.nonRiconosciuto > 0) reason = "Prodotti trovati ma non riconosciuti dal catalogo";
+    else if (flyerAttempts > 0) reason = "Volantino senza prodotti leggibili";
+    else if (rawProducts > 0) reason = "Pagina senza prodotti leggibili";
+    else reason = `Nessun volantino attivo a ${city}`;
+  }
+
+  const result: ChainFetchResult = {
+    offers, urlsTried,
+    ...(loaded === 0
+      ? { error: [...errors, `${chain}: 0 offerte (raw=${rawProducts}, volantini trovati=${flyerLinks.length}, scaricati attivi=${flyersFetched}, scaduti=${flyersExpired})`].join(" | ") }
+      : {}),
+    flyersFound: flyerLinks.length, flyersFetched, flyersExpired,
+    rawProducts, discarded, reasons, status, reason,
+    lastOkAt: loaded > 0 ? new Date().toISOString() : null,
+  };
+  if (loaded > 0) cache.set(key, { at: Date.now(), result });
+  return result;
 }
 
 /** Scarica tutte le catene, una alla volta, con dettaglio per catena. */
@@ -344,7 +695,12 @@ export async function fetchAllChains(chains: string[], city: string, cfg: Partia
   const perChain: ChainResult[] = [];
   for (const chain of chains) {
     const r = await fetchChainOffersDetailed(chain, city, cfg);
-    perChain.push({ chain, offers: r.offers.length, urlsTried: r.urlsTried, error: r.error });
+    perChain.push({
+      chain, sector: sectorOf(chain), offers: r.offers.length, urlsTried: r.urlsTried,
+      error: r.error, flyersFound: r.flyersFound, flyersFetched: r.flyersFetched,
+      flyersExpired: r.flyersExpired, rawProducts: r.rawProducts, discarded: r.discarded,
+      reasons: r.reasons, status: r.status, reason: r.reason, lastOkAt: r.lastOkAt,
+    });
     if (r.error) failed.push(`${chain}: ${r.error}`);
     offers.push(...r.offers);
   }

@@ -36,27 +36,67 @@ export function githubOffersUrl(username = getGithubUsername()): string {
   return `https://${u.toLowerCase()}.github.io/offerte-supermercati/offers.json`;
 }
 
+/** Negozio reale (OpenStreetMap) o punto stimato dell'offerta. */
+export interface ApiStore {
+  id: string; chain: string; name: string; address: string; city: string; cap: string;
+  lat: number; lng: number;
+  /** true = punto stimato (centro città/catena); false/assente = negozio reale. */
+  estimated?: boolean;
+  source?: string;
+}
 export interface ApiOffer {
   id: string; atomic: string; macro: string; product: string; displayTitle?: string; brand: string;
   format: string; quantityValue?: number; quantityUnit?: string;
   price: number; oldPrice?: number; pricePerUnit: number;
   pricePerUnitLabel: string; discountPct?: number;
   unitConfidence?: "verified" | "ambiguous" | "piece";
-  store: { id: string; chain: string; name: string; address: string; city: string; cap: string; lat: number; lng: number; distanceKm?: number };
+  store: ApiStore & { distanceKm?: number };
   validFrom: string; validTo: string; source: string; sourceUrl?: string;
 }
-export interface OffersResponse { offers: ApiOffer[]; total: number; source: string; demo: boolean; refreshedAt: string; chains: string[] }
+export interface OffersResponse {
+  offers: ApiOffer[]; total: number; source: string; demo: boolean; refreshedAt: string; chains: string[];
+  stores?: ApiStore[]; flyers?: number; coverage?: Coverage | null;
+}
+
+/** Statistica di copertura: trovate nelle fonti lette vs caricate in app. */
+export interface CoverageChain {
+  chain: string;
+  sector: "supermercati" | "elettronica";
+  status: "ok" | "parziale" | "fallita";
+  discovered: number; loaded: number; discarded: number;
+  reasons: Record<string, number>;
+  reason: string;
+  flyersFound: number; flyersFetched: number;
+  stores: number;
+  lastOkAt?: string; previousLoaded?: number; delta?: number;
+}
+export interface Coverage {
+  generatedAt: string; city: string;
+  totals: {
+    discovered: number; loaded: number; discarded: number; duplicates?: number; uniqueDiscovered?: number; coveragePct: number;
+    chainsOk: number; chainsPartial: number; chainsFailed: number; flyers: number;
+  };
+  previous: { loaded: number; delta: number; previousAt: string } | null;
+  byChain: CoverageChain[];
+}
 export interface Suggest { atomic: string; macro: string; count: number }
 export interface RefreshResult {
   ok: boolean; source: string; mode: string; fetched: number;
   failed: string[]; perChain: { chain: string; offers: number; error?: string }[];
   providersTried: { name: string; status: string; detail: string }[];
   refreshedAt: string; note: string;
+  stores?: ApiStore[]; flyers?: number; coverage?: Coverage | null;
 }
 export interface DatasetInfo {
   refreshedAt: string; source: string;
   origin: "backend" | "github" | "hosted-json" | "cache" | "embedded";
   city: string; failedChains: string[]; offers: ApiOffer[];
+  /** Negozi reali OSM per catena; [] con dati vecchi senza stores. */
+  stores: ApiStore[];
+  /** Numero di volantini sorgente, se il dataset lo dichiara. */
+  flyers?: number;
+  /** Statistica di copertura; null/assente con file vecchi. */
+  coverage?: Coverage | null;
 }
 
 const CACHE_KEY = "offers-cache-v2";
@@ -75,10 +115,105 @@ export function validateOffers(raw: unknown): ApiOffer[] | null {
   return good.map(normalizeOffer);
 }
 
+/** Negozi reali validati; input assente/invalido => [] (dati vecchi ok). */
+export function validateStores(raw: unknown): ApiStore[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ApiStore[] = [];
+  for (const s of raw as ApiStore[]) {
+    if (!s || typeof s.chain !== "string" || !s.chain.trim()) continue;
+    const lat = Number(s.lat), lng = Number(s.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) continue;
+    const id = typeof s.id === "string" && s.id ? s.id : `${s.chain}-${lat}-${lng}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id, chain: s.chain.trim(),
+      name: typeof s.name === "string" && s.name.trim() ? s.name : s.chain.trim(),
+      address: typeof s.address === "string" ? s.address : "",
+      city: typeof s.city === "string" ? s.city : "",
+      cap: typeof s.cap === "string" ? s.cap : "",
+      lat, lng,
+      ...(typeof s.estimated === "boolean" ? { estimated: s.estimated } : {}),
+      ...(typeof s.source === "string" ? { source: s.source } : {}),
+    });
+  }
+  return out;
+}
+
+/** Conteggio volantini valido, altrimenti undefined. */
+export function validateFlyers(raw: unknown): number | undefined {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
+}
+
+const num = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+const count = (v: unknown): number => Math.max(0, Math.round(num(v)));
+
+/** Coverage validata/normalizzata; assente o malformata => null (fallback UI). */
+export function validateCoverage(raw: unknown): Coverage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Coverage;
+  if (!c.totals || typeof c.totals !== "object" || !Array.isArray(c.byChain)) return null;
+  const byChain: CoverageChain[] = [];
+  for (const r of c.byChain) {
+    if (!r || typeof r.chain !== "string" || !r.chain.trim()) continue;
+    const reasons: Record<string, number> = {};
+    if (r.reasons && typeof r.reasons === "object") {
+      for (const [k, v] of Object.entries(r.reasons)) {
+        const n = count(v);
+        if (n > 0) reasons[k] = n;
+      }
+    }
+    byChain.push({
+      chain: r.chain.trim(),
+      sector: r.sector === "elettronica" ? "elettronica" : "supermercati",
+      status: r.status === "ok" || r.status === "parziale" ? r.status : "fallita",
+      discovered: count(r.discovered), loaded: count(r.loaded), discarded: count(r.discarded),
+      reasons,
+      reason: typeof r.reason === "string" ? r.reason : "",
+      flyersFound: count(r.flyersFound), flyersFetched: count(r.flyersFetched),
+      stores: count(r.stores),
+      ...(typeof r.lastOkAt === "string" && r.lastOkAt ? { lastOkAt: r.lastOkAt } : {}),
+      ...(r.previousLoaded !== undefined ? { previousLoaded: count(r.previousLoaded) } : {}),
+      ...(r.delta !== undefined && Number.isFinite(Number(r.delta)) ? { delta: Math.round(Number(r.delta)) } : {}),
+    });
+  }
+  const t = c.totals;
+  const discovered = count(t.discovered), loaded = count(t.loaded);
+  return {
+    generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
+    city: typeof c.city === "string" && c.city ? c.city : "Roma",
+    totals: {
+      discovered, loaded, discarded: count(t.discarded),
+      duplicates: count((t as { duplicates?: unknown }).duplicates),
+      uniqueDiscovered: count((t as { uniqueDiscovered?: unknown }).uniqueDiscovered) || discovered,
+      coveragePct: Number.isFinite(Number(t.coveragePct))
+        ? Math.min(100, Math.max(0, num(t.coveragePct)))
+        : discovered > 0 ? Math.round((loaded / discovered) * 1000) / 10 : 0,
+      chainsOk: count(t.chainsOk), chainsPartial: count(t.chainsPartial),
+      chainsFailed: count(t.chainsFailed), flyers: count(t.flyers),
+    },
+    previous: c.previous && typeof c.previous === "object"
+      ? {
+          loaded: count(c.previous.loaded),
+          delta: Math.round(num(c.previous.delta, loaded - count(c.previous.loaded))),
+          previousAt: typeof c.previous.previousAt === "string" ? c.previous.previousAt : "",
+        }
+      : null,
+    byChain,
+  };
+}
+
 async function saveCache(d: DatasetInfo) {
   const payload = {
     refreshedAt: d.refreshedAt, source: d.source, city: d.city,
     failedChains: d.failedChains, offers: d.offers,
+    stores: d.stores ?? [], flyers: d.flyers, coverage: d.coverage ?? null,
   };
   try { await idbSet(CACHE_KEY, payload); }
   catch {
@@ -91,7 +226,13 @@ async function loadCache(): Promise<DatasetInfo | null> {
     const fromIdb = await idbGet(CACHE_KEY) as Omit<DatasetInfo, "origin"> | undefined;
     if (fromIdb?.offers?.length && fromIdb.refreshedAt) {
       const offers = validateOffers(fromIdb.offers);
-      if (offers) return { ...fromIdb, offers, origin: "cache" };
+      // Cache vecchia senza stores/flyers: migrazione con fallback vuoti.
+      if (offers) return {
+        ...fromIdb, offers, origin: "cache",
+        failedChains: fromIdb.failedChains ?? [],
+        stores: validateStores(fromIdb.stores), flyers: validateFlyers(fromIdb.flyers),
+        coverage: validateCoverage(fromIdb.coverage),
+      };
     }
   } catch { /* IndexedDB non disponibile: fallback sotto */ }
   try {
@@ -101,7 +242,12 @@ async function loadCache(): Promise<DatasetInfo | null> {
       const d = JSON.parse(v) as Omit<DatasetInfo, "origin">;
       const offers = validateOffers(d.offers);
       if (offers && d.refreshedAt) {
-        const ds: DatasetInfo = { ...d, offers, origin: "cache" };
+        const ds: DatasetInfo = {
+          ...d, offers, origin: "cache",
+          failedChains: d.failedChains ?? [],
+          stores: validateStores(d.stores), flyers: validateFlyers(d.flyers),
+          coverage: validateCoverage(d.coverage),
+        };
         void saveCache(ds); // migra a IndexedDB
         return ds;
       }
@@ -116,6 +262,8 @@ async function embeddedDataset(): Promise<DatasetInfo> {
     refreshedAt: EMBEDDED.refreshedAt, source: EMBEDDED.source, city: EMBEDDED.city,
     failedChains: (EMBEDDED.failedChains ?? []).map(chainName),
     offers: validateOffers(EMBEDDED.offers) ?? EMBEDDED.offers, origin: "embedded",
+    stores: validateStores(EMBEDDED.stores), flyers: validateFlyers(EMBEDDED.flyers),
+    coverage: validateCoverage(EMBEDDED.coverage),
   };
 }
 
@@ -188,7 +336,7 @@ async function localOffers(params: Record<string, string | number>): Promise<Off
   const atomic = String(params.atomic ?? "");
   const chain = String(params.chain ?? "");
   const sort = (params.sort as "best" | "nearest" | "expiring" | "discount") ?? "best";
-  let list = withDistance(ds.offers, lat, lng).filter((o) => (o.store.distanceKm ?? 999) <= radiusKm);
+  let list = withDistance(ds.offers, lat, lng, ds.stores ?? []).filter((o) => (o.store.distanceKm ?? 999) <= radiusKm);
   if (q) {
     // Query = categoria esatta ("pasta", "formaggio"): solo quella categoria,
     // niente inquinamento fuzzy ("pasta filata" non è pasta).
@@ -251,7 +399,10 @@ export const api = {
   },
   health: async () => {
     const ds = await getDataset();
-    return { ok: true, mode: ds.origin, offers: ds.offers.length, refreshedAt: ds.refreshedAt, failedChains: ds.failedChains };
+    return {
+      ok: true, mode: ds.origin, offers: ds.offers.length, refreshedAt: ds.refreshedAt,
+      failedChains: ds.failedChains, stores: ds.stores?.length ?? 0, flyers: ds.flyers,
+    };
   },
   dataset: getDataset,
 
@@ -304,6 +455,9 @@ export const api = {
             const next: DatasetInfo = {
               refreshedAt: r.refreshedAt, source: r.source, city: body.city,
               failedChains: (r.failed ?? []).map(chainName), offers, origin: "backend",
+              stores: validateStores(full.stores ?? r.stores),
+              flyers: validateFlyers(full.flyers ?? r.flyers),
+              coverage: validateCoverage(full.coverage ?? r.coverage),
             };
             current = next; searchIndex = null;
             void saveCache(next);
@@ -336,13 +490,18 @@ export const api = {
         const sep = h.url.includes("?") ? "&" : "?";
         const res = await fetch(`${h.url}${sep}t=${Date.now()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json() as { refreshedAt?: string; source?: string; city?: string; offers?: unknown; failedChains?: string[] };
+        const data = await res.json() as {
+          refreshedAt?: string; source?: string; city?: string; offers?: unknown;
+          failedChains?: string[]; stores?: unknown; flyers?: unknown; coverage?: unknown;
+        };
         const offers = validateOffers(data.offers);
         if (!offers) throw new Error("file vuoto o non valido");
         const next: DatasetInfo = {
           refreshedAt: data.refreshedAt ?? new Date().toISOString(),
           source: data.source ?? "promoqui", city: data.city ?? body.city,
           failedChains: (data.failedChains ?? []).map(chainName), offers, origin: h.origin,
+          stores: validateStores(data.stores), flyers: validateFlyers(data.flyers),
+          coverage: validateCoverage(data.coverage),
         };
         current = next; searchIndex = null;
         void saveCache(next);
@@ -363,10 +522,16 @@ export const api = {
   },
 };
 
-export const mapsUrl = (o: ApiOffer) =>
-  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-    [o.store.chain, o.store.address, o.store.city].filter(Boolean).join(", "),
-  )}`;
+/**
+ * Indicazioni: coordinate esatte se il negozio è reale (estimated:false),
+ * altrimenti ricerca testuale catena+indirizzo+città (punto stimato).
+ */
+export const mapsUrl = (o: ApiOffer) => {
+  const dest = o.store.estimated === false && Number.isFinite(o.store.lat) && Number.isFinite(o.store.lng)
+    ? `${o.store.lat},${o.store.lng}`
+    : [o.store.chain, o.store.address, o.store.city].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`;
+};
 export { eur, daysLeft } from "./format";
 export const shortDate = (iso: string) => humanDate(iso) || iso;
 export const shortTime = (iso: string) => {

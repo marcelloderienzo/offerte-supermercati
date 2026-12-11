@@ -13,12 +13,12 @@ dai dati di PromoQui.
 > dati live PromoQui.** Il livello ottimale (API ufficiale ShopFully)
 > richiede invece una chiave autorizzata — vedi §5.1.
 >
-> **APK Android v1.1.0 (11 dic 2026):**
-> [`Offerte-Supermercati-1.1.0.apk`](Offerte-Supermercati-1.1.0.apk) —
+> **APK Android v1.2.0 (11 dic 2026):**
+> [`Offerte-Supermercati-1.2.0.apk`](Offerte-Supermercati-1.2.0.apk) —
 > release firmata (stessa firma delle versioni precedenti: si installa
-> sopra senza disinstallare), package `it.offerte.supermercati` v1.1.0,
-> con **125 offerte reali PromoQui embedded (Roma, refresh 11/12/2026)**
-> da 9 catene — funziona offline: ricerca fuzzy, Hero Card, ordinamenti
+> sopra senza disinstallare), package `it.offerte.supermercati` v1.2.0,
+> con **2.417 offerte reali PromoQui embedded (Roma, refresh 11/12/2026)**
+> da 31 catene con offerte (supermercati + elettronica) e 679 negozi reali OSM — funziona offline: ricerca fuzzy, Hero Card, ordinamenti
 > onesti €/kg-L, GPS, lista spesa con condivisione.
 > **Nessuna configurazione richiesta:** l'app si aggiorna da sola da
 > `https://marcelloderienzo.github.io/offerte-supermercati/offers.json`
@@ -27,6 +27,38 @@ dai dati di PromoQui.
 > fare calcoli giornalieri** (vedi §5.4). L'override username è solo in
 > Impostazioni → Avanzate. Dettagli in
 > [`apps/android/README.md`](apps/android/README.md).
+
+## Novità v1.2.0 — volantini completi, negozi reali, copertura (11 dic 2026)
+
+- **Volantini completi PromoQui, non solo prodotti in evidenza:** lo scraper
+  scopre i singoli volantini attivi di ogni catena a Roma
+  (`/volantino/<slug>/<id>`, fino a 6 utili per catena) e ne legge tutti i
+  prodotti strutturati. Refresh reale 11/12/2026: **2.417 offerte caricate
+  da 89 volantini attivi, 35 catene tentate** (28 complete, 3 parziali,
+  4 fallite: Tuodì e Aldi senza volantino attivo a Roma su PromoQui,
+  Bruno e Gaer con volantino senza prodotti leggibili). Prima: 125.
+- **Elettronica inclusa:** Unieuro, MediaWorld, Euronics, Expert, Trony,
+  Comet (+ Bruno/Gaer tentate) con macrocategoria Elettronica in home.
+- **Negozi reali OpenStreetMap:** 679 negozi a Roma con coordinate reali
+  (`data/stores-roma.json`, generato da `backend/scripts/fetch-stores-osm.mjs`
+  via Overpass; © OpenStreetMap contributors, licenza ODbL). L'app calcola
+  la distanza dal **negozio reale più vicino** della catena; dove OSM non ha
+  negozi per quella catena (es. Famila, Dpiù) la distanza resta stimata e
+  marcata con `~`.
+- **Statistica di copertura in Impostazioni:** offerte caricate su prodotti
+  diversi trovati nelle fonti lette, variazione rispetto all'ultimo
+  aggiornamento, per catena (supermercati ed elettronica) caricate/fallite
+  con motivo in parole povere e sezione "Non più caricate". I dati stanno
+  in `coverage` dentro `docs/offers.json` e `docs/meta.json`, quindi il
+  robot giornaliero li aggiorna da solo con la riga esistente
+  `git add docs/offers.json docs/meta.json` — nessun nuovo file da
+  committare. Onestà: "trovate" = prodotti visti nelle pagine lette, non
+  il totale reale PromoQui (non misurabile); i duplicati rimossi sono
+  contati a parte e non abbassano la percentuale.
+- **Limiti rimasti:** PromoQui espone al massimo ~50 prodotti strutturati
+  per volantino; molti titoli elettronica sono solo marca+modello e non
+  vengono riconosciuti (scartati e contati, mai inventati); distanze in
+  linea d'aria; firma APK locale, non Play Store.
 
 ## 1. Stack scelto — e perché
 

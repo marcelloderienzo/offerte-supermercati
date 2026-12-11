@@ -13,7 +13,7 @@
 // Con --also-embedded aggiorna anche apps/pwa/src/data/offers-embedded.json
 // (i dati offline incorporati nel prossimo APK).
 import { spawn, execSync } from "node:child_process";
-import { writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -56,7 +56,7 @@ async function main() {
     if (!(await waitHealth())) throw new Error("Il backend non si è avviato in 45 s");
     console.log(`Backend su ${BASE}, refresh reale di ${CITY}…`);
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 300000);
+    const t = setTimeout(() => ctrl.abort(), 900000); // Fase 2: ~35 catene x landing+volantini
     let res;
     try {
       res = await fetch(`${BASE}/api/refresh`, {
@@ -75,6 +75,34 @@ async function main() {
     }
     const offersRes = await fetch(`${BASE}/api/offers?lat=41.9028&lng=12.4964&radius_km=50&sort=best`);
     const offersBody = await offersRes.json();
+
+    // Precedente (meta + offers) letto PRIMA di sovrascrivere: serve per
+    // coverage.previous/delta e per la validazione anti-crollo.
+    const readJson = (path) => { try { return JSON.parse(readFileSync(path, "utf-8")); } catch { return null; } };
+    const prevMeta = readJson(join(docsDir, "meta.json"));
+    const prevDoc = readJson(join(docsDir, "offers.json"));
+    const prevCount = Array.isArray(prevDoc?.offers) ? prevDoc.offers.length : null;
+
+    // Negozi OSM reali da data/stores-roma.json (se esiste), altrimenti
+    // quelli esposti dal backend in /api/offers.
+    const storesDoc = readJson(join(repoRoot, "data", "stores-roma.json"));
+    const stores = Array.isArray(storesDoc?.stores) ? storesDoc.stores : (offersBody.stores ?? []);
+    const flyers = body.flyers ?? offersBody.flyers ?? 0;
+
+    // Coverage dal backend + confronto col precedente.
+    const coverage = body.coverage ?? null;
+    if (coverage) {
+      const prevByChain = new Map((prevMeta?.coverage?.byChain ?? []).map((c) => [c.chain, c.loaded]));
+      for (const c of coverage.byChain ?? []) {
+        c.previousLoaded = prevByChain.has(c.chain) ? prevByChain.get(c.chain) : null;
+        c.delta = c.previousLoaded === null ? null : c.loaded - c.previousLoaded;
+        if (!c.stores) c.stores = stores.filter((st) => st.chain === c.chain).length;
+      }
+      coverage.previous = prevMeta && typeof prevMeta.count === "number"
+        ? { loaded: prevMeta.count, delta: coverage.totals.loaded - prevMeta.count, previousAt: prevMeta.updatedAt ?? null }
+        : null;
+    }
+
     const doc = {
       refreshedAt: body.refreshedAt,
       source: body.source ?? "promoqui",
@@ -83,10 +111,21 @@ async function main() {
       failedChains: body.failed ?? [],
       note: body.note ?? "",
       offers: offersBody.offers,
+      stores,
+      flyers,
+      coverage,
     };
     // Contract test: mai pubblicare un dataset rotto sopra quello buono.
     const MIN_OFFERS = Number(process.env.MIN_OFFERS ?? 20);
     const bad = doc.offers.filter((o) => !o.product || !(o.price > 0) || !o.store?.chain || !o.macro);
+    // Anti-crollo: se il nuovo dataset è <50% del precedente buono
+    // (e il precedente aveva >=20 offerte) NON si sovrascrive: probabile
+    // blocco/cambio markup della fonte, meglio l'ultimo dataset valido.
+    if (prevCount !== null && prevCount >= 20 && doc.offers.length < prevCount * 0.5) {
+      console.error(`Validazione fallita: ${doc.offers.length} offerte nuove < 50% delle ${prevCount} precedenti. File buono NON toccato.`);
+      process.exitCode = 1;
+      return;
+    }
     if (doc.offers.length < MIN_OFFERS || bad.length > doc.offers.length * 0.2) {
       console.error(`Validazione fallita: ${doc.offers.length} offerte (min ${MIN_OFFERS}), ${bad.length} con campi critici vuoti. File buono NON toccato.`);
       process.exitCode = 1;
@@ -98,8 +137,9 @@ async function main() {
     writeFileSync(join(docsDir, "meta.json"), JSON.stringify({
       updatedAt: doc.refreshedAt, count: doc.offers.length, city: doc.city,
       failedChains: (doc.failedChains ?? []).map((f) => String(f).split(":")[0].trim()),
+      stores: stores.length, flyers, coverage,
     }, null, 1));
-    console.log(`docs/offers.json scritto: ${doc.offers.length} offerte, ${doc.failedChains.length} catene fallite. meta.json aggiornato.`);
+    console.log(`docs/offers.json scritto: ${doc.offers.length} offerte, ${stores.length} negozi OSM, ${flyers} volantini attivi, ${doc.failedChains.length} catene fallite. meta.json aggiornato (con coverage).`);
     if (alsoEmbedded) {
       writeFileSync(join(repoRoot, "apps", "pwa", "src", "data", "offers-embedded.json"), JSON.stringify(doc, null, 1));
       console.log("offers-embedded.json aggiornato con gli stessi dati.");

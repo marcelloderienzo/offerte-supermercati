@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, SlidersHorizontal, Search, X, ArrowLeft, Home, ShoppingBasket } from "lucide-react";
 import { api, type ApiOffer, type DatasetInfo, type Suggest } from "./lib/api";
 import { updatedLabel, humanDate, normalizeOffer } from "./lib/format";
-import { haversineKm } from "./lib/embedded";
+import { nearestDistanceKm } from "./lib/embedded";
 import LocationBar from "./components/LocationBar";
 import SearchResults, { type Sort } from "./components/SearchResults";
 import OfferDetail from "./components/OfferDetail";
@@ -14,6 +14,7 @@ const MACRO = [
   { name: "Dispensa", emoji: "🍝" }, { name: "Carne e Pesce", emoji: "🥩" },
   { name: "Ortofrutta", emoji: "🥦" }, { name: "Surgelati", emoji: "🍦" },
   { name: "Casa", emoji: "🏠" }, { name: "Igiene", emoji: "🧴" },
+  { name: "Elettronica", emoji: "📺" },
 ] as const;
 const FREQUENT = ["Latte", "Olio EVO", "Pasta", "Caffè"];
 const ROMA = { lat: 41.9028, lng: 12.4964, label: "Roma, 00100" };
@@ -155,7 +156,8 @@ export default function App() {
     setList((prev) => {
       const ex = prev.find((i) => i.offer.id === o.id);
       return ex
-        ? prev.map((i) => i.offer.id === o.id ? { ...i, qty: i.qty + 1, done: false } : i)
+        // Aggiorna anche il negozio: vale il più vicino al momento dell'aggiunta.
+        ? prev.map((i) => i.offer.id === o.id ? { ...i, offer: o, qty: i.qty + 1, done: false } : i)
         : [...prev, { offer: o, qty: 1, addedAt: new Date().toISOString(), done: false }];
     });
     showToast("Aggiunto alla lista.");
@@ -164,8 +166,10 @@ export default function App() {
   const inList = useMemo(() => new Set(list.map((i) => i.offer.id)), [list]);
   const macroCounts = useMemo(() => {
     const counts = new Map<string, number>();
+    const stores = dataset?.stores ?? [];
     for (const o of dataset?.offers ?? []) {
-      if (haversineKm(loc.lat, loc.lng, o.store.lat, o.store.lng) <= radius) {
+      // Distanza dal negozio reale più vicino della catena (se noto).
+      if (nearestDistanceKm(o, loc.lat, loc.lng, stores) <= radius) {
         counts.set(o.macro, (counts.get(o.macro) ?? 0) + 1);
       }
     }
@@ -276,6 +280,7 @@ export default function App() {
           ) : dataset ? (
             <p className="micro-status">
               Aggiornato {updatedLabel(dataset.refreshedAt)} · {dataset.offers.length} offerte
+              {dataset.stores?.length ? ` · ${dataset.stores.length} negozi` : ""}
             </p>
           ) : null}
 

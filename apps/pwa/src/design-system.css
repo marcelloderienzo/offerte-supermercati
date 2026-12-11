@@ -1,4 +1,4 @@
-/* Design System — Offerte Supermercati v1.1.0
+/* Design System — Offerte Supermercati v1.2.0
    Token semantici unici (Gemini §5): nessun colore hardcoded nei componenti,
    così i titoli categoria non possono più diventare invisibili.
    Apple HIG / Airbnb / Revolut: prezzo leggibile in <0,5s, una mano. */
@@ -315,3 +315,40 @@ input { font-family: inherit; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   .spin { animation: none; }
 }
+
+/* Fase 2: griglia 9 categorie (ultima card larga), paginazione, copertura */
+.bento .macro-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.load-more { margin: 14px 0 4px; }
+.coverage-hero {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--accent-soft); border-radius: var(--radius-sm);
+  padding: 14px 16px; margin-top: 4px;
+}
+.coverage-big {
+  font-size: 40px; font-weight: 800; letter-spacing: -1px; line-height: 1;
+  color: var(--text-primary); font-variant-numeric: tabular-nums;
+}
+.coverage-hero-text { font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--text-primary); }
+.cov-delta-line { font-size: 13px; font-weight: 700; margin-top: 2px; }
+.cov-delta-line.pos, .cov-delta.pos { color: var(--accent); }
+.cov-delta-line.neg, .cov-delta.neg { color: var(--danger); }
+.cov-sector {
+  font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--text-secondary); margin: 18px 0 4px;
+}
+.cov-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 11px 0; border-bottom: 1px solid var(--border); min-height: 44px;
+}
+.cov-dot { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; margin-top: 5px; }
+.cov-dot.ok { background: #22C55E; }
+.cov-dot.parziale { background: #F59E0B; }
+.cov-dot.fallita { background: var(--danger); }
+.cov-main { flex: 1; min-width: 0; }
+.cov-name { font-size: 15px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cov-delta { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cov-sub { font-size: 13px; line-height: 1.45; color: var(--text-secondary); margin-top: 2px; }
+.cov-nums { text-align: right; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.cov-nums b { display: block; font-size: 17px; font-weight: 800; color: var(--text-primary); }
+.cov-nums span { font-size: 12px; color: var(--text-secondary); }
+.version-line { margin-top: 16px; text-align: center; }

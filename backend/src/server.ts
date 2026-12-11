@@ -13,6 +13,7 @@ import { haversineKm, sortOffers, ATOMIC_CATALOG } from "./categorize.js";
 import { CHAIN_SLUGS } from "./scraper/promoqui.js";
 import { refreshOffers, type RefreshReport } from "./providers/index.js";
 import { shopfullyConfig } from "./providers/shopfully.js";
+import { loadStores } from "./stores.js";
 import type { Offer, OffersResponse, Store } from "../../shared/types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +35,7 @@ let currentSource: "demo" | "promoqui" | "shopfully" = "demo";
 let refreshedAt = new Date().toISOString();
 let failedChains: string[] = [];
 let lastRefresh: RefreshReport | null = null;
+let realStores: Store[] = loadStores(); // negozi OSM reali (data/stores-roma.json)
 
 const app = express();
 app.use(express.json());
@@ -55,7 +57,7 @@ app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     mode: currentSource, // "demo" | "promoqui" | "shopfully"
-    offers: offers.length, refreshedAt, failedChains,
+    offers: offers.length, refreshedAt, failedChains, stores: realStores.length,
     providers: {
       shopfully: sf.enabled ? "configured" : `missing-key: ${sf.reason}`,
       promoqui: process.env.PROMOQUI_ENABLED === "false" ? "disabled" : "enabled",
@@ -95,6 +97,10 @@ app.get("/api/offers", (req, res) => {
     demo: currentSource === "demo",
     refreshedAt,
     chains: [...new Set(sorted.map((o) => o.store.chain))].sort(),
+    // Negozio OSM reali (tutti, con distanza dal punto richiesto) e volantini
+    // attivi dell'ultimo refresh: campi aggiuntivi, client esistenti ok.
+    stores: realStores.map((st) => ({ ...st, distanceKm: Math.round(haversineKm(lat, lng, st.lat, st.lng) * 10) / 10 })),
+    flyers: lastRefresh?.flyers ?? 0,
   };
   res.json(body);
 });
@@ -121,6 +127,10 @@ app.get("/api/stores", (req, res) => {
   const lng = Number(req.query.lng ?? ROMA.lng);
   const radiusKm = Number(req.query.radius_km ?? 10);
   const map = new Map<string, Store>();
+  for (const st of realStores) {
+    const d = haversineKm(lat, lng, st.lat, st.lng);
+    if (d <= radiusKm) map.set(st.id, { ...st, distanceKm: Math.round(d * 10) / 10 });
+  }
   for (const o of offers) {
     const d = haversineKm(lat, lng, o.store.lat, o.store.lng);
     if (d <= radiusKm && !map.has(o.store.id)) map.set(o.store.id, { ...o.store, distanceKm: Math.round(d * 10) / 10 });
@@ -137,7 +147,8 @@ app.post("/api/refresh", async (req, res) => {
   const chains = ((req.body as { chains?: string[] })?.chains ?? Object.keys(CHAIN_SLUGS)) as string[];
   const lat = Number((req.body as { lat?: number })?.lat ?? ROMA.lat);
   const lng = Number((req.body as { lng?: number })?.lng ?? ROMA.lng);
-  const { offers: fresh, report } = await refreshOffers({ city, chains, lat, lng });
+  const { offers: fresh, report, stores } = await refreshOffers({ city, chains, lat, lng });
+  if (stores.length) realStores = stores;
   lastRefresh = report;
   if (report.ok && fresh.length) {
     offers = fresh;
@@ -152,6 +163,9 @@ app.post("/api/refresh", async (req, res) => {
     fetched: report.fetched,
     failed: report.failed,
     perChain: report.perChain,
+    stores: report.stores,
+    flyers: report.flyers,
+    coverage: report.coverage,
     providersTried: report.providersTried,
     refreshedAt,
     note: report.note,
