@@ -3,7 +3,7 @@
 // Uso locale:
 //   node backend/scripts/publish-offers.mjs [--also-embedded]
 // Uso in GitHub Actions: vedi .github/workflows/update-offers.yml
-// (ogni mattina alle ~07:30 Europe/Rome, committa docs/offers.json).
+// (ogni mattina alle ~06:30 Europe/Rome in inverno / 05:30 UTC, committa docs/offers.json).
 //
 // Come funziona: avvia il backend in locale (PROMOQUI_ENABLED=true),
 // chiama POST /api/refresh, scarica il dataset completo con
@@ -84,9 +84,22 @@ async function main() {
       note: body.note ?? "",
       offers: offersBody.offers,
     };
+    // Contract test: mai pubblicare un dataset rotto sopra quello buono.
+    const MIN_OFFERS = Number(process.env.MIN_OFFERS ?? 20);
+    const bad = doc.offers.filter((o) => !o.product || !(o.price > 0) || !o.store?.chain || !o.macro);
+    if (doc.offers.length < MIN_OFFERS || bad.length > doc.offers.length * 0.2) {
+      console.error(`Validazione fallita: ${doc.offers.length} offerte (min ${MIN_OFFERS}), ${bad.length} con campi critici vuoti. File buono NON toccato.`);
+      process.exitCode = 1;
+      return;
+    }
     mkdirSync(docsDir, { recursive: true });
     writeFileSync(join(docsDir, "offers.json"), JSON.stringify(doc, null, 1));
-    console.log(`docs/offers.json scritto: ${doc.offers.length} offerte, ${doc.failedChains.length} catene fallite.`);
+    // meta.json leggero: l'app lo controlla prima di scaricare tutto.
+    writeFileSync(join(docsDir, "meta.json"), JSON.stringify({
+      updatedAt: doc.refreshedAt, count: doc.offers.length, city: doc.city,
+      failedChains: (doc.failedChains ?? []).map((f) => String(f).split(":")[0].trim()),
+    }, null, 1));
+    console.log(`docs/offers.json scritto: ${doc.offers.length} offerte, ${doc.failedChains.length} catene fallite. meta.json aggiornato.`);
     if (alsoEmbedded) {
       writeFileSync(join(repoRoot, "apps", "pwa", "src", "data", "offers-embedded.json"), JSON.stringify(doc, null, 1));
       console.log("offers-embedded.json aggiornato con gli stessi dati.");

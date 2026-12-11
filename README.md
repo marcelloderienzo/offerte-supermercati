@@ -13,31 +13,33 @@ dai dati di PromoQui.
 > dati live PromoQui.** Il livello ottimale (API ufficiale ShopFully)
 > richiede invece una chiave autorizzata — vedi §5.1.
 >
-> **APK Android v1.0.1 (11 dic 2026, ore 00:09):**
-> [`Offerte-Supermercati-1.0.1.apk`](Offerte-Supermercati-1.0.1.apk) —
-> release firmata (stessa firma della v1.0.0: si installa sopra senza
-> disinstallare), package `it.offerte.supermercati` v1.0.1, con
-> **64 offerte reali PromoQui embedded (Roma, refresh 10/12/2026
-> 23:03 UTC)** — funziona offline: ricerca, Hero Card, ordinamenti,
-> GPS, lista spesa. **Novità v1.0.1:** UN solo messaggio di stato
-> (mai più "refresh a 0" + "nessun backend" insieme) e refresh
-> giornaliero da file JSON pubblico — **non serve ricreare l'app
-> per i prezzi nuovi** (vedi §5.4). Dettagli, verifica e installazione
-> in [`apps/android/README.md`](apps/android/README.md).
+> **APK Android v1.1.0 (11 dic 2026):**
+> [`Offerte-Supermercati-1.1.0.apk`](Offerte-Supermercati-1.1.0.apk) —
+> release firmata (stessa firma delle versioni precedenti: si installa
+> sopra senza disinstallare), package `it.offerte.supermercati` v1.1.0,
+> con **125 offerte reali PromoQui embedded (Roma, refresh 11/12/2026)**
+> da 9 catene — funziona offline: ricerca fuzzy, Hero Card, ordinamenti
+> onesti €/kg-L, GPS, lista spesa con condivisione.
+> **Nessuna configurazione richiesta:** l'app si aggiorna da sola da
+> `https://marcelloderienzo.github.io/offerte-supermercati/offers.json`
+> (URL di produzione predefinito). **GitHub Actions fa il lavoro ogni
+> mattina da solo (~06:30 Roma in inverno / 05:30 UTC); nessuno deve
+> fare calcoli giornalieri** (vedi §5.4). L'override username è solo in
+> Impostazioni → Avanzate. Dettagli in
+> [`apps/android/README.md`](apps/android/README.md).
 
 ## 1. Stack scelto — e perché
 
 | Pezzo | Scelta | Perché |
 |---|---|---|
-| Frontend | **PWA mobile-first: Vite + React + TypeScript + CSS proprio** | Installabile su Android e iOS senza store, aggiornabile subito, stessa codebase riusabile in Expo. Niente UI finta: componenti reali collegati alle API. |
+| Frontend | **PWA mobile-first: Vite + React + TypeScript + CSS proprio** | Installabile su Android e iOS senza store, aggiornabile subito, avvolta con Capacitor per l'APK Android. Niente UI finta: componenti reali collegati alle API. |
 | Backend | **Node + TypeScript + Express** | Endpoint puliti, modulo scraper isolato, tipi condivisi con la PWA. |
 | Provider dati | **3 livelli in `backend/src/providers/` + `scraper/`** | (1) ShopFully Delivery API ufficiale — serve chiave; (2) PromoQui pubblico — fetch server-side + parsing JSON-LD/`__NEXT_DATA__` (funziona oggi); (3) seed demo solo se 1 e 2 danno 0 offerte. Mai dati inventati. |
-| Tipi condivisi | `shared/types.ts` | Offer, Store, Location, filtri: una sola fonte di verità per PWA, backend ed Expo. |
-| Nativo (futuro) | `apps/expo/` — solo scaffold | Riusa tipi e API della PWA, senza duplicare l'app. |
+| Tipi condivisi | `shared/types.ts` | Offer, Store, Location, filtri: una sola fonte di verità per PWA e backend. |
+| Nativo | **Capacitor 6** (`apps/android/`) | APK Android vera senza store né servizi a pagamento. |
 
 **Perché non React Native subito:** la PWA si installa oggi sul telefono
-di Marcello senza account sviluppatore, build store o review, e la logica
-(API, tipi, categorizzazione) è già la stessa che userà Expo.
+di Marcello senza account sviluppatore, build store o review, e Capacitor la avvolge in un APK installabile.
 
 ## 2. Architettura
 
@@ -207,8 +209,8 @@ sui dati precedenti e lo dice.
 **Automatico ogni mattina (cron):** con il backend in esecuzione:
 
 ```bash
-# crontab — ogni giorno alle 07:30
-30 7 * * * /usr/bin/node /percorso/offerte-app/backend/scripts/refresh-daily.mjs >> /var/log/offerte-refresh.log 2>&1
+# crontab — ogni giorno alle 06:30 (ora di Roma, inverno)
+30 6 * * * /usr/bin/node /percorso/offerte-app/backend/scripts/refresh-daily.mjs >> /var/log/offerte-refresh.log 2>&1
 # oppure con npm (dalla cartella backend):
 npm run refresh:daily
 ```
@@ -218,45 +220,50 @@ codice 1 se il refresh reale è a 0 offerte (resta il fallback demo).
 Se il backend non è sempre attivo, il cron deve prima avviarlo, attendere
 qualche secondo, lanciare lo script e poi fermarlo.
 
-### 5.4 Refresh giornaliero SENZA rebuild — file JSON pubblico (GitHub Pages, gratis)
+### 5.4 Refresh giornaliero — lo fa GitHub Actions, l'app scarica in silenzio
 
-**Il problema risolto nella v1.0.1:** l'APK non può parlare con
-`localhost:3001`, e chiedere di ricreare l'app ogni giorno non ha senso.
-La soluzione: i prezzi nuovi viaggiano come **un semplice file JSON
-pubblico** (`docs/offers.json`), aggiornato ogni mattina da GitHub
-Actions. L'app lo scarica da sola con il tasto "Aggiorna offerte":
-catena di fonti `backend (VITE_API_URL)` → `file JSON (VITE_OFFERS_URL)`
-→ `dati embedded` → `ultimo dataset buono in localStorage`. Un refresh
-a 0 offerte non cancella mai i dati buoni, e la UI mostra **UN solo
-messaggio di stato** (es. "Aggiornato 11/12/2026 — 64 offerte da
-PromoQui · non aggiornate: Coop, Tuodì, Aldi").
+**In parole povere:** ogni mattina (~06:30 ora di Roma in inverno,
+05:30 UTC; 07:30 in estate) **GitHub Actions fa tutto da solo**:
+esegue il refresh PromoQui e aggiorna il file pubblico
+`docs/offers.json` nel repo. **Rino non fa nessun calcolo ogni
+mattina.** Quando premi l'icona **Aggiorna** nell'app, l'app si
+collega a GitHub Pages e scarica quel file **in background, in
+silenzio**: non vedi nessuna pagina GitHub, nessun passaggio manuale,
+solo un breve messaggio (es. "Aggiornato oggi · 125 offerte"). Un refresh a 0 offerte o un errore non cancella mai i dati
+buoni già sul telefono.
 
-**Configurazione una tantum (si fa una volta sola, poi basta):**
+**Perché il pulsante non avvia GitHub Actions direttamente:** per
+avviare un workflow da un'app servirebbe un token GitHub segreto
+dentro l'APK — e chiunque potrebbe estrarlo e abusare del repo.
+**Nell'app non c'è nessun token.** Non serve: Actions gira già da
+solo in schedulazione, e il pulsante scarica il risultato già pronto.
 
-1. Crea un repository **pubblico** su GitHub (es. `offerte-supermercati`)
-   e fai push di questa cartella (serve `docs/offers.json`, già generato
-   con il refresh reale, e `.github/workflows/update-offers.yml`).
-2. Su GitHub: Settings → Pages → "Deploy from a branch" → branch
-   principale, cartella `/docs`. Il file sarà pubblico a
-   `https://TUO-UTENTE.github.io/offerte-supermercati/offers.json`
-   (sostituisci `TUO-UTENTE` con il tuo nome utente GitHub — NON usare
-   l'URL con `TUO-UTENTE`, è solo un segnaposto).
-3. Ricostruisci **una sola volta** la PWA/APK con l'URL vero:
-   ```bash
-   cd apps/pwa
-   VITE_OFFERS_URL=https://TUO-UTENTE.github.io/offerte-supermercati/offers.json npm run build
-   cd ../android && npx cap sync android && cd android
-   ~/gradle-8.2.1/bin/gradle assembleRelease --offline --no-daemon
-   ```
-4. Da quel momento **i prezzi si aggiornano da soli**: ogni mattina
-   GitHub Actions esegue `backend/scripts/publish-offers.mjs`
-   (refresh PromoQui reale → riscrive `docs/offers.json` → commit
-   automatico) e il tasto "Aggiorna offerte" scarica il file nuovo.
-   Se un giorno il refresh trova 0 offerte, il file vecchio resta e
-   l'app lo dice in una sola riga.
+**Nessuna attivazione richiesta all'utente.** Il repo pubblico
+`marcelloderienzo/offerte-supermercati` è già attivo con Pages su
+`/docs`, e l'URL
+`https://marcelloderienzo.github.io/offerte-supermercati/offers.json`
+è predefinito nell'app: premi Aggiorna e scarica in silenzio.
+Chi vuole puntare a un altro repo può farlo in Impostazioni →
+Avanzate (nome utente GitHub + "Salva e testa connessione"); se
+quell'URL fallisce, l'app ricade automaticamente su quello di
+produzione. In avvio, se sono passate più di 6 ore, l'app controlla
+il leggero `docs/meta.json` e si aggiorna da sola se ci sono dati
+nuovi (stale-while-revalidate, cache in IndexedDB).
 
-Generare il file a mano (locale): `node backend/scripts/publish-offers.mjs`
-(aggiungi `--also-embedded` per aggiornare anche i dati offline dell'APK).
+Catena di fonti del refresh: `backend (VITE_API_URL, se compilato)` →
+`override Avanzate (se impostato)` → `URL di produzione GitHub Pages`
+→ `file JSON alternativo (VITE_OFFERS_URL, se compilato)` →
+`dati embedded / ultimo dataset buono in IndexedDB`.
+`publish-offers.mjs` valida il dataset (minimo offerte, campi critici)
+prima di scrivere `docs/offers.json` + `docs/meta.json`: un refresh
+rotto non sovrascrive mai i dati buoni.
+
+Generare il file a mano (solo per sviluppo locale, non serve ogni
+giorno): `node backend/scripts/publish-offers.mjs` (aggiungi
+`--also-embedded` per aggiornare anche i dati offline dell'APK).
+Per i test locali esiste un override documentato: impostando in
+localStorage la chiave `offers-url-override` l'app usa quell'URL al
+posto di GitHub Pages — **mai impostato nella build finale**.
 
 ## 6. Limiti onesti — CORS, anti-bot, ToS
 
@@ -312,11 +319,11 @@ offerte-app/
 │   ├── src/scraper/promoqui.ts    # Livello 2: pagine pubbliche PromoQui
 │   ├── scripts/refresh-daily.mjs  # cron giornaliero (POST /api/refresh)
 │   ├── REFRESH_REPORT.md          # report vero dell'ultimo refresh testato
-│   └── tests/                     # node:test (28 test)
+│   └── tests/                     # node:test (74 test)
 ├── apps/pwa/                      # Vite + React + TS (deliverable v1)
 │   ├── public/manifest.json, sw.js
 │   └── src/App.tsx, design-system.css, components/, lib/api.ts
-└── apps/expo/                     # scaffold nativo (README + package.json)
+└── apps/android/                  # Capacitor: APK Android
 ```
 
 ## 9. Cosa resta da fare
@@ -330,8 +337,8 @@ offerte-app/
 3. Geocoding reale per città/CAP manuali (oggi: centro di Roma come
    fallback; con lo scraper reale, coordinate dei punti vendita dalle
    pagine PromoQui / drivetostore.promoqui.it).
-4. Hosting HTTPS di PWA + backend e `VITE_API_URL` (il cron giornaliero
-   richiede il backend raggiungibile) — OPPURE la via senza backend
-   della v1.0.1: file JSON pubblico su GitHub Pages (§5.4).
-5. Icone PWA definitive (ora placeholder) e test su telefono reale.
-6. Eventuale versione Expo da `apps/expo/`.
+4. Coordinate reali dei negozi via OpenStreetMap statico (Overpass in
+   GitHub Actions, mai geocoding dal telefono): oggi distanze stimate (~).
+5. Integrazione pipeline prezzi-gdo (PDF volantini + Open Food Facts/EAN)
+   per Coop, Tuodì, Aldi e volantini completi.
+6. Icone PWA definitive (ora placeholder).

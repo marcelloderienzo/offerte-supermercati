@@ -22,7 +22,9 @@
 // 1 ShopFully dà le coordinate reali). La distanza mostrata è quindi
 // "circa", non una misura GPS del negozio.
 // ============================================================================
-import { categorize, pricePerUnit, parseQuantity } from "../categorize.js";
+import { categorizeWithFallback } from "../categorize.js";
+import { parseQuantityDetailed } from "../quantityParser.js";
+import { displayTitle, cleanBrand, cleanAddress } from "../textClean.js";
 import type { Offer, Store } from "../../../shared/types.js";
 
 export interface ScraperConfig {
@@ -80,6 +82,22 @@ export function parsePrice(raw: unknown): number | null {
   return null;
 }
 
+/** Solo campi grezzi utili per peso/formato: titolo, descrizione, OCR del
+ *  volantino (google_vision_text: "300 g al kg Euro 5,30"), categoria condivisa.
+ *  Niente numeri di layout/id/url che creerebbero pesi falsi. */
+const RAW_KEYS = /^(title|name|description|google_vision_text|shared_category|variant_label|format|weight|quantity|subtitle|details|brand|unit|size)$/i;
+function rawStrings(node: unknown, out: string[] = [], depth = 0): string[] {
+  if (depth > 4 || out.length > 40) return out;
+  if (Array.isArray(node)) { for (const v of node) rawStrings(v, out, depth + 1); return out; }
+  if (node && typeof node === "object") {
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (RAW_KEYS.test(k) && typeof v === "string" && v.length < 500) out.push(v);
+      else if (v && typeof v === "object") rawStrings(v, out, depth + 1);
+    }
+  }
+  return out;
+}
+
 /** Estrae indirizzi "Via ..., Roma" dalla pagina (punti vendita elencati). */
 export function parseStoreAddresses(html: string, city: string): string[] {
   const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -107,23 +125,23 @@ function offerFromItem(item: Record<string, unknown>, chain: string, city: strin
   const offerObj = Array.isArray(offersRaw) ? offersRaw[0] : offersRaw;
   const price = parsePrice(offerObj?.price ?? item.price);
   if (!name || price === null) return null;
-  const cat = categorize(name);
+  const cat = categorizeWithFallback(name);
   if (!cat) return null;
-  const fmtFromName = name.match(/(\d+\s*x\s*[\d.,]+\s*(?:ml|l|g|kg)|[\d.,]+\s*(?:kg|g|ml|l))/i)?.[0];
-  const format = String(offerObj?.description ?? item.description ?? fmtFromName ?? "1 pz");
-  const ppu = pricePerUnit(price, format);
-  const qty = parseQuantity(format);
+  const brand = cleanBrand(String(((item.brand as Record<string, unknown>)?.name as string) ?? (item.brand as string) ?? ""));
+  const raw = rawStrings(item).join(" \u00b7 ");
+  const qty = parseQuantityDetailed([String(offerObj?.description ?? item.description ?? ""), name, raw], price, name);
+  const format = qty.formatLabel;
   const oldPrice = parsePrice(offerObj?.listPrice ?? (offerObj as Record<string, unknown> | undefined)?.highPrice);
   const store = stores.length ? stores[idx % stores.length] : {
-    id: `${chain}-${city}`, chain, name: `${chain} — ${city}`, address: "", city, cap: "", lat: 0, lng: 0,
+    id: `${chain}-${city}`, chain, name: chain, address: "", city, cap: "", lat: 0, lng: 0,
   };
   return {
     id: `pq-${chain}-${idx}`,
     atomic: cat.atomic, macro: cat.macro, product: name,
-    brand: String(((item.brand as Record<string, unknown>)?.name as string) ?? (item.brand as string) ?? ""),
-    format, quantityValue: qty.value, quantityUnit: qty.unit, price,
+    displayTitle: displayTitle(name, brand), brand,
+    format, quantityValue: qty.value, quantityUnit: qty.unit, price, unitConfidence: qty.confidence,
     ...(oldPrice && oldPrice > price ? { oldPrice, discountPct: Math.round((1 - price / oldPrice) * 100) } : {}),
-    pricePerUnit: Math.round(ppu.value * 100) / 100, pricePerUnitLabel: ppu.label,
+    pricePerUnit: qty.pricePerUnit, pricePerUnitLabel: qty.pricePerUnitLabel,
     store,
     validFrom: String(offerObj?.validFrom ?? item.validFrom ?? ""),
     validTo: String(offerObj?.priceValidUntil ?? offerObj?.validThrough ?? item.validTo ?? ""),
@@ -163,25 +181,25 @@ function offerFromGib(gib: Record<string, unknown>, chain: string, city: string,
   const settings = (gib.settings ?? {}) as Record<string, unknown>;
   const price = parsePrice(settings.price);
   if (!name || price === null) return null;
-  const cat = categorize(name);
+  const cat = categorizeWithFallback(`${name} ${String(settings.shared_category ?? "")}`);
   if (!cat) return null; // non alimentare / non in catalogo: scartato, non inventato
-  const fmtFromName = name.match(/(\d+\s*x\s*[\d.,]+\s*(?:ml|l|g|kg)|[\d.,]+\s*(?:kg|g|ml|l))/i)?.[0];
-  const format = String(fmtFromName ?? "1 pz");
-  const ppu = pricePerUnit(price, format);
-  const qty = parseQuantity(format);
+  const brandRaw = settings.brand as Record<string, unknown> | string | undefined;
+  const brand = cleanBrand(typeof brandRaw === "string" ? brandRaw : String((brandRaw?.name as string) ?? (gib.brand as string) ?? ""));
+  const raw = rawStrings(gib).join(" \u00b7 ");
+  const qty = parseQuantityDetailed([name, raw], price, name);
+  const format = qty.formatLabel;
   const starting = (settings.starting_price ?? {}) as Record<string, unknown>;
   const oldPrice = parsePrice(starting.digits);
-  const brandRaw = settings.brand as Record<string, unknown> | string | undefined;
-  const brand = typeof brandRaw === "string" ? brandRaw : String((brandRaw?.name as string) ?? (gib.brand as string) ?? "");
   const store = stores.length ? stores[idx % stores.length] : {
-    id: `${chain}-${city}`, chain, name: `${chain} — ${city}`, address: "", city, cap: "", lat: 0, lng: 0,
+    id: `${chain}-${city}`, chain, name: chain, address: "", city, cap: "", lat: 0, lng: 0,
   };
   return {
     id: `pq-${chain}-${idx}`,
-    atomic: cat.atomic, macro: cat.macro, product: name, brand,
-    format, quantityValue: qty.value, quantityUnit: qty.unit, price,
+    atomic: cat.atomic, macro: cat.macro, product: name,
+    displayTitle: displayTitle(name, brand), brand,
+    format, quantityValue: qty.value, quantityUnit: qty.unit, price, unitConfidence: qty.confidence,
     ...(oldPrice && oldPrice > price ? { oldPrice, discountPct: Math.round((1 - price / oldPrice) * 100) } : {}),
-    pricePerUnit: Math.round(ppu.value * 100) / 100, pricePerUnitLabel: ppu.label,
+    pricePerUnit: qty.pricePerUnit, pricePerUnitLabel: qty.pricePerUnitLabel,
     store, validFrom, validTo, source: "promoqui", sourceUrl,
   };
 }
@@ -192,14 +210,14 @@ export function parseVolantino(html: string, chain: string, city: string, source
   const addresses = parseStoreAddresses(html, city);
   const stores: Store[] = addresses.map((address, i) => {
     const c = jitter(center.lat, center.lng, `${chain}-${address}`);
-    return { id: `${chain}-${city}-${i}`, chain, name: `${chain} — ${address}`, address, city, cap: "", lat: c.lat, lng: c.lng };
+    return { id: `${chain}-${city}-${i}`, chain, name: chain, address: cleanAddress(chain, address, city), city, cap: "", lat: c.lat, lng: c.lng };
   });
   if (stores.length === 0) {
     // La pagina non elenca indirizzi (es. Eurospin, Penny): un punto vendita
     // di default vicino al centro città, MAI lat/lng 0 (che verrebbe filtrato
     // fuori dal raggio). Distanza approssimata, dichiarata nel README.
     const c = jitter(center.lat, center.lng, `${chain}-default`);
-    stores.push({ id: `${chain}-${city}-0`, chain, name: `${chain} — ${city}`, address: "", city, cap: "", lat: c.lat, lng: c.lng });
+    stores.push({ id: `${chain}-${city}-0`, chain, name: chain, address: "", city, cap: "", lat: c.lat, lng: c.lng });
   }
   const offers: Offer[] = [];
   const seen = new Set<string>();

@@ -1,9 +1,9 @@
-// Dati embedded OFFLINE — offerte REALI da PromoQui pubblico, refresh del
-// 10/12/2026 ore 23:03 UTC (64 offerte, 9/12 catene; Coop/Tuodì/Aldi a 0).
-// Generato da backend/scripts/publish-offers.mjs --also-embedded e copiato qui
-// perché l'APK sul telefono non può parlare con localhost:3001.
-// NON sono dati demo/inventati: sono lo snapshot reale di quella data.
-// Per dati freschi serve il backend online (VITE_API_URL) — vedi lib/api.ts.
+// Dati embedded OFFLINE — offerte REALI da PromoQui pubblico, snapshot reale (vedi refreshedAt nel JSON).
+// Copia di docs/offers.json: l'APK sul telefono non può parlare con
+// localhost:3001. NON sono dati demo/inventati: snapshot reale di quella data.
+// Per dati freschi: GitHub Actions aggiorna docs/offers.json ogni mattina
+// (~06:30 Roma in inverno / 05:30 UTC) e l'app lo scarica in background
+// da GitHub Pages (URL di produzione predefinito) — vedi lib/api.ts.
 import raw from "../data/offers-embedded.json";
 import type { ApiOffer } from "./api";
 
@@ -37,10 +37,18 @@ export function withDistance(list: ApiOffer[], lat: number, lng: number): ApiOff
   }));
 }
 
-export function sortOffers(list: ApiOffer[], sort: "best" | "nearest" | "expiring"): ApiOffer[] {
+export function sortOffers(list: ApiOffer[], sort: "best" | "nearest" | "expiring" | "discount"): ApiOffer[] {
   const arr = [...list];
-  if (sort === "nearest") return arr.sort((a, b) => (a.store.distanceKm ?? 999) - (b.store.distanceKm ?? 999));
-  if (sort === "expiring")
-    return arr.sort((a, b) => new Date(a.validTo).getTime() - new Date(b.validTo).getTime());
-  return arr.sort((a, b) => a.pricePerUnit - b.pricePerUnit);
+  const verified = (o: ApiOffer) =>
+    o.unitConfidence ? o.unitConfidence === "verified" : o.pricePerUnitLabel === "\u20ac/kg" || o.pricePerUnitLabel === "\u20ac/L";
+  if (sort === "nearest") return arr.sort((a, b) => (a.store.distanceKm ?? 999) - (b.store.distanceKm ?? 999) || a.price - b.price);
+  if (sort === "expiring") return arr.sort((a, b) => (a.validTo || "9999").localeCompare(b.validTo || "9999") || a.price - b.price);
+  if (sort === "discount") return arr.sort((a, b) => (b.discountPct ?? 0) - (a.discountPct ?? 0) || a.price - b.price);
+  // Più conveniente: prima €/kg e €/L verificati, poi pezzi/peso non indicato.
+  return arr.sort((a, b) => {
+    const va = verified(a), vb = verified(b);
+    if (va !== vb) return va ? -1 : 1;
+    if (va && vb) return a.pricePerUnit - b.pricePerUnit || (a.store.distanceKm ?? 999) - (b.store.distanceKm ?? 999);
+    return a.price - b.price || (a.store.distanceKm ?? 999) - (b.store.distanceKm ?? 999);
+  });
 }

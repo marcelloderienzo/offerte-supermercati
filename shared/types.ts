@@ -44,7 +44,8 @@ export interface Offer {
   id: string;
   atomic: string; // Categoria Atomica, es. "Latte"
   macro: MacroCategory;
-  product: string; // nome commerciale, es. "Latte UHT parzialmente scremato"
+  product: string; // nome commerciale grezzo dalla fonte
+  displayTitle?: string; // titolo pulito senza marca ripetuta, capitalizzazione italiana
   brand: string;
   format: string; // es. "1 L", "500 g", "6x330 ml"
   quantityValue: number; // valore numerico del formato
@@ -54,6 +55,7 @@ export interface Offer {
   pricePerUnit: number; // €/kg o €/L
   pricePerUnitLabel: string; // "€/kg" | "€/L" | "€/pz"
   discountPct?: number;
+  unitConfidence?: "verified" | "ambiguous" | "piece"; // verified=€/kg-L da peso reale; ambiguous=peso non indicato (es. formaggio al taglio)
   store: Store;
   validFrom: string; // ISO date
   validTo: string; // ISO date — scadenza offerta
@@ -78,7 +80,7 @@ export interface SearchFilters {
   lng?: number;
   city?: string;
   cap?: string;
-  sort?: "best" | "nearest" | "expiring";
+  sort?: "best" | "nearest" | "expiring" | "discount";
   chain?: string;
 }
 

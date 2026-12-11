@@ -41,7 +41,9 @@
 //   SHOPFULLY_API_BASE — default produzione https://delivery.offerista.com
 //   SHOPFULLY_ENV      — "prod" (default) | "stage"
 // ============================================================================
-import { categorize, pricePerUnit, parseQuantity } from "../categorize.js";
+import { categorizeWithFallback } from "../categorize.js";
+import { parseQuantityDetailed } from "../quantityParser.js";
+import { displayTitle, cleanBrand, cleanAddress } from "../textClean.js";
 import type { Offer, Store } from "../../../shared/types.js";
 
 export interface ShopfullyConfig {
@@ -104,24 +106,23 @@ export function mapShopfullyOffer(item: Record<string, unknown>, chain: string, 
   const priceRaw = (item as { price?: unknown }).price;
   const price = typeof priceRaw === "number" ? priceRaw : Number(String(priceRaw ?? "").replace(/[^\d.,]/g, "").replace(",", "."));
   if (!name || !Number.isFinite(price)) return null;
-  const cat = categorize(name);
+  const cat = categorizeWithFallback(name);
   if (!cat) return null;
-  const fmtFromName = name.match(/(\d+\s*x\s*[\d.,]+\s*(?:ml|l|g|kg)|[\d.,]+\s*(?:kg|g|ml|l))/i)?.[0];
-  const format = String((item as { format?: unknown }).format ?? fmtFromName ?? "1 pz");
-  const ppu = pricePerUnit(price, format);
-  const qty = parseQuantity(format);
+  const qty = parseQuantityDetailed([String((item as { format?: unknown }).format ?? ""), name, JSON.stringify(item).slice(0, 2000)], price, name);
+  const format = qty.formatLabel;
   const storeRaw = (item.store ?? item.company ?? {}) as Record<string, unknown>;
   const geo = (storeRaw.geo ?? {}) as Record<string, unknown>;
   return {
     id: `sf-${chain}-${String((item.id as string) ?? name)}`,
     atomic: cat.atomic, macro: cat.macro, product: name,
-    brand: String((storeRaw.company_name as string) ?? (storeRaw.name as string) ?? ""),
-    format, quantityValue: qty.value, quantityUnit: qty.unit, price,
-    pricePerUnit: Math.round(ppu.value * 100) / 100, pricePerUnitLabel: ppu.label,
+    displayTitle: displayTitle(name, cleanBrand(String((item as { brand?: unknown }).brand ?? ""))),
+    brand: cleanBrand(String((item as { brand?: unknown }).brand ?? "")),
+    format, quantityValue: qty.value, quantityUnit: qty.unit, price, unitConfidence: qty.confidence,
+    pricePerUnit: qty.pricePerUnit, pricePerUnitLabel: qty.pricePerUnitLabel,
     store: {
       id: String((storeRaw.id as string) ?? `${chain}-${city}`), chain,
-      name: String((storeRaw.name as string) ?? `${chain} — ${city}`),
-      address: String((storeRaw.address as string) ?? ""), city, cap: "",
+      name: chain,
+      address: cleanAddress(chain, String((storeRaw.address as string) ?? ""), city), city, cap: "",
       lat: Number(geo.lat ?? geo.latitude ?? 0), lng: Number(geo.lng ?? geo.lon ?? geo.longitude ?? 0),
     },
     validFrom: String((item.valid_from as string) ?? (item.validFrom as string) ?? ""),

@@ -4,58 +4,51 @@ App Android vera, installabile sul telefono, costruita con **Capacitor 6**
 (open-source, gratuito) attorno alla PWA in `../pwa/`. Niente EAS a pagamento,
 niente account Expo, niente store: l'APK si installa direttamente dal file.
 
-- **Package:** `it.offerte.supermercati` — **Versione:** 1.0.1 (versionCode 2)
-- **APK release (firmata, verificata con apksigner v1+v2, stessa firma della
-  v1.0.0: si installa sopra senza disinstallare):**
+- **Package:** `it.offerte.supermercati` — **Versione:** 1.1.0 (versionCode 4)
+- **APK release (firmata, verificata con apksigner v1+v2, stessa firma
+  delle versioni precedenti: si installa sopra senza disinstallare):**
   `android/app/build/outputs/apk/release/app-release.apk` —
-  **3,4 MB**, SHA-256
-  `07e9196c30cd6e4ced662a7a96b163ccb678ed4e5dd0e4aa84e4170c474c3aca`,
-  build riuscita `assembleRelease --offline` il 11/12/2026 ore 00:09.
+  **3.513.129 byte (3,4 MB)**, SHA-256
+  `aa5dca357cb429263401fc921435d7310356fe8490af71dcf82b2486a6fa1c1e`,
+  build `assembleRelease --offline` riuscita l'11/12/2026 (BUILD SUCCESSFUL).
 - **Copia per la consegna (release):**
-  `~/workspace/offerte-app/Offerte-Supermercati-1.0.1.apk`
+  `~/workspace/offerte-app/Offerte-Supermercati-1.1.0.apk`
 - **Verifica eseguita:** `aapt2 dump badging` → package
-  `it.offerte.supermercati`, versionCode 2, versionName 1.0.1, minSdk 22,
+  `it.offerte.supermercati`, versionCode 4, versionName 1.1.0, minSdk 22,
   targetSdk 34, permessi INTERNET + ACCESS_FINE_LOCATION +
   ACCESS_COARSE_LOCATION, label "Offerte Supermercati"; `unzip -l`
-  → 543 file, assets web presenti (codice nuovo con `offers-cache-v1`
-  e `hosted-json` verificato nel bundle);
-  `apksigner verify` → v1+v2 OK, 1 firmatario, stessa impronta SHA-256
-  della v1.0.0. PWA in preview (HTTP 200): UN solo messaggio di stato,
-  "Raggio: 5 km" intero, fondo pagina sopra la tabbar; refresh via file
-  JSON pubblico testato end-to-end (vedi sotto).
-  I dati embedded sono gli stessi dell'APK (refresh 10/12/2026 23:03 UTC).
+  → 542 file; `apksigner verify` → v1+v2 OK, 1 firmatario, stessa
+  impronta SHA-256 delle versioni precedenti (`a3dd2a9b…5dba`).
+  Screenshot headless light/dark di Home/Risultati/Dettaglio/Lista/
+  Impostazioni in `../../screenshots-v110/`; backend 74/74 test.
 
 ## Cosa funziona OFFLINE (senza backend)
 
-L'APK non può parlare con `localhost:3001`, quindi la PWA include i dati
-embedded in `../pwa/src/data/offers-embedded.json`: **64 offerte reali PromoQui
-di Roma, refresh del 10/12/2026 ore 23:03 UTC** (9/12 catene: Pam 12, MD 10,
-Lidl 10, Eurospin 9, Todis 9, Penny 6, Conad 4, Tigre 3, Carrefour 1;
-Coop/Tuodì/Aldi a 0 — pagine senza prodotti strutturati).
+L'APK include i dati embedded in `../pwa/src/data/offers-embedded.json`:
+**125 offerte reali PromoQui di Roma, refresh dell'11/12/2026**
+(9 catene: Eurospin 21, Pam 19, MD 15, Todis 15, Lidl 15, Tigre 14,
+Penny 12, Carrefour 9, Conad 5; Coop/Tuodì/Aldi a 0 — pagine senza
+prodotti strutturati, segnalate in Impostazioni).
 
 Funziona senza rete e senza backend:
-- ricerca per nome/prodotto atomico con completamento automatico
-- Hero Card con l'offerta migliore (prezzo, €/kg-L, supermercato, distanza)
-- ordinamenti: prezzo €/kg-L, più vicino, in scadenza
-- geolocalizzazione GPS nativa (Capacitor Geolocation, permesso
-  `ACCESS_FINE_LOCATION`) con fallback al GPS del browser; distanze calcolate
-  lato client (Haversine) dal GPS
-- selezione manuale città/CAP + raggio 1/3/5/10 km
-- scheda offerta con validità, navigatore Google Maps e "+ lista spesa"
-- lista della spesa smart (localStorage), raggruppata per supermercato
-- Light/Dark mode
+- home search-first, ricerca fuzzy con suggerimenti e sinonimi
+- Hero Card con badge sconto, prezzo €/kg-L onesto (verificati prima,
+  offerte al pezzo/peso non indicato separate in coda)
+- ordinamenti: più conveniente (€/kg-L), più vicino, in scadenza, sconto %
+- GPS nativo con fallback browser; posizione/raggio in bottom sheet;
+  distanze stimate con prefisso ~
+- dettaglio offerta in bottom sheet con Indicazioni e + Lista
+- lista spesa raggruppata per supermercato con subtotali, totale,
+  risparmio, checkbox "nel carrello" e condivisione
+- tema Chiaro/Scuro/Sistema, icone Lucide, cache offerte in IndexedDB
 
-L'app mostra UNA sola riga di stato, es. *"Dati PromoQui del 11/12/2026 ·
-64 offerte · offline"* (data, numero offerte, fonte).
-Il pulsante **"Aggiorna offerte"** mostra **UN solo messaggio**: se
-l'aggiornamento riesce, "Aggiornato … — N offerte da PromoQui"; se non
-c'è niente da cui aggiornare, una sola riga onesta — mai più "refresh
-a 0" + "nessun backend" + "catene fallite" insieme. Un refresh a 0
-offerte non cancella mai i dati buoni: restano salvati sul telefono.
+L'icona Aggiorna scarica in silenzio da GitHub Pages e mostra un
+breve messaggio; in caso di errore un banner non tecnico con Riprova.
+Un refresh vuoto/invalido non cancella mai i dati buoni.
 
 ## Installazione sul telefono
 
-1. Copia `Offerte-Supermercati-1.0.1.apk` sul telefono (USB, Drive, Telegram, …).
+1. Copia `Offerte-Supermercati-1.1.0.apk` sul telefono (USB, Drive, Telegram, …).
 2. Sul telefono apri il file APK e consenti **"Installa app sconosciute"**
    per l'app che lo apre (Chrome / Gestore file).
 3. Apri "Offerte Supermercati" e concedi il permesso **Posizione**
@@ -64,33 +57,36 @@ offerte non cancella mai i dati buoni: restano salvati sul telefono.
 4. Per aggiornare l'app: installa la nuova versione sopra la vecchia
    (stesso package, i dati della lista spesa restano).
 
-## Refresh giornaliero (dati freschi) — SENZA ricreare l'app
+## Refresh giornaliero — lo fa GitHub Actions, l'app scarica in silenzio
 
-**v1.0.1 — via file JSON pubblico (GitHub Pages, gratis, consigliata).**
-I prezzi nuovi viaggiano in `docs/offers.json`, aggiornato ogni mattina
-da GitHub Actions (`.github/workflows/update-offers.yml`, ore ~07:30
-Europe/Rome). L'app lo scarica da sola: catena `backend (VITE_API_URL)`
-→ `file JSON (VITE_OFFERS_URL)` → `embedded` → `ultimo dataset buono
-in localStorage`.
+**v1.1.0 — nessuna configurazione richiesta.** Ogni mattina
+(~06:30 ora di Roma in inverno / 05:30 UTC; 07:30 in estate)
+**GitHub Actions fa tutto da solo**
+(`.github/workflows/update-offers.yml`): refresh PromoQui,
+validazione del dataset e aggiornamento di `docs/offers.json` +
+`docs/meta.json`. Premendo l'icona **Aggiorna**, l'app scarica in
+background dall'URL di produzione predefinito
+`https://marcelloderienzo.github.io/offerte-supermercati/offers.json`
+in silenzio: nessuna pagina GitHub visibile, nessun nome utente da
+scrivere. In avvio, se sono passate più di 6 ore, controlla
+`meta.json` e si aggiorna da sola se ci sono dati nuovi.
 
-Configurazione una tantum (una volta sola, poi basta — dettagli nel
-README principale, §5.4): crea un repo GitHub **pubblico**, fai push di
-questa cartella, attiva Pages sulla cartella `/docs`, ricostruisci la
-PWA **una sola volta** con
-`VITE_OFFERS_URL=https://TUO-UTENTE.github.io/offerte-supermercati/offers.json`
-(sostituisci `TUO-UTENTE` con il tuo utente GitHub) e rifai l'APK.
-Da quel momento i prezzi si aggiornano da soli ogni giorno.
+Il pulsante **non** avvia GitHub Actions direttamente: servirebbe un
+token GitHub segreto dentro l'APK, estraibile da chiunque.
+**Nell'app non c'è nessun token**; Actions gira in schedulazione e
+l'app scarica il risultato già pronto. L'override username è solo in
+Impostazioni → Avanzate (con "Salva e testa connessione"); se
+fallisce, l'app ricade sull'URL di produzione.
+Catena: `backend (VITE_API_URL)` → `override Avanzate` →
+`URL di produzione GitHub Pages` → `VITE_OFFERS_URL` →
+`embedded / ultimo dataset buono in IndexedDB`.
 
-Test end-to-end fatto l'11/12/2026 in questa VM: PWA compilata con
-`VITE_OFFERS_URL` verso un server locale che serviva `docs/offers.json`
-(come farebbe GitHub Pages) — click su "Aggiorna offerte" →
-"Aggiornato 11/12/2026 — 64 offerte da PromoQui · non aggiornate: Coop,
-Tuodì, Aldi", 64 offerte salvate in localStorage, ricerca "latte" con
-Hero Card funzionante. (Nota: in questa sandbox Chrome non riesce a
-fare fetch cross-origin verso altri server locali — limite dell'ambiente
-di test, non dell'app: da telefono, GitHub Pages è un normale HTTPS
-pubblico e il fetch funziona. La prova same-origin qui sopra usa lo
-stesso identico codice.)
+**Test 11/12/2026:** refresh reale PromoQui 60 → **125 offerte**
+(categorie atomiche espanse a 92 voci + fallback macrocategoria +
+peso dal testo OCR del volantino); backend **74/74 test**; refresh
+end-to-end in Chrome headless contro server locale same-origin con
+lo stesso codice (la sandbox blocca il cross-origin verso github.io;
+l'URL Pages reale è verificato live separatamente).
 
 **Via backend online (alternativa).** Per avere ogni giorno i prezzi
 aggiornati serve il backend online:
@@ -101,7 +97,7 @@ aggiornati serve il backend online:
    `npx cap sync android` + build APK. L'app userà allora il backend
    (`/api/offers`, `/api/refresh`) e il pulsante Aggiorna funzionerà davvero.
 3. In alternativa, refresh automatico lato server:
-   `30 7 * * * node backend/scripts/refresh-daily.mjs`.
+   `30 6 * * * node backend/scripts/refresh-daily.mjs` (06:30 Roma in inverno).
 
 Generare il file JSON a mano (locale):
 `node backend/scripts/publish-offers.mjs` (con `--also-embedded`
@@ -161,13 +157,14 @@ cd ../android && npx cap sync android
 cd android
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export GRADLE_OPTS="-Djava.net.preferIPv4Stack=true -Djavax.net.ssl.trustStore=/home/hatch/egress-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-~/gradle-8.2.1/bin/gradle assembleDebug --offline --no-daemon --max-workers=1
-~/gradle-8.2.1/bin/gradle assembleRelease --offline --no-daemon --max-workers=1
+~/gradle-8.2.1/bin/gradle -I ../gradle-init-local-repo.gradle assembleDebug --offline --no-daemon --max-workers=1
+~/gradle-8.2.1/bin/gradle -I ../gradle-init-local-repo.gradle assembleRelease --offline --no-daemon --max-workers=1
 ```
 
-Serve il repo locale `~/maven-local` (dipendenze scaricate con `curl`,
-script `/tmp/resolve_deps.py`) + init script
-`~/.gradle/init.d/local-repo.gradle` (copia di riferimento
-`gradle-init-local-repo.gradle` in questa cartella). Memoria Gradle:
+Serve il repo locale `~/maven-local` (dipendenze scaricate con `curl`)
++ init script passato esplicitamente con `-I ../gradle-init-local-repo.gradle`
+(in questa VM `~/.gradle/init.d/` non viene caricato; la forma corretta
+è `gradle.allprojects { ... }`). Se manca Java: `apt install
+openjdk-17-jdk-headless` (il JDK in /usr è effimero). Memoria Gradle:
 `-Xmx768m -XX:MaxMetaspaceSize=256m` in `gradle.properties`
 (384m/128m danno `OutOfMemoryError: Metaspace` in questa VM).

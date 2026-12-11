@@ -76,7 +76,7 @@ app.get("/api/offers", (req, res) => {
   const macro = String(req.query.macro ?? "");
   const atomic = String(req.query.atomic ?? "");
   const chain = String(req.query.chain ?? "");
-  const sort = (req.query.sort as "best" | "nearest" | "expiring") ?? "best";
+  const sort = (req.query.sort as "best" | "nearest" | "expiring" | "discount") ?? "best";
   const city = String(req.query.city ?? "Roma");
   const cap = String(req.query.cap ?? "");
 
