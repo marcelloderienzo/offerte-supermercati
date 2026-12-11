@@ -4,7 +4,7 @@ App Android vera, installabile sul telefono, costruita con **Capacitor 6**
 (open-source, gratuito) attorno alla PWA in `../pwa/`. Niente EAS a pagamento,
 niente account Expo, niente store: l'APK si installa direttamente dal file.
 
-- **Package:** `it.offerte.supermercati` — **Versione:** 1.1.0 (versionCode 4)
+- **Package:** `it.offerte.supermercati` — **Versione:** 1.2.0 (versionCode 5)
 - **APK release (firmata, verificata con apksigner v1+v2, stessa firma
   delle versioni precedenti: si installa sopra senza disinstallare):**
   `android/app/build/outputs/apk/release/app-release.apk` —
@@ -12,9 +12,9 @@ niente account Expo, niente store: l'APK si installa direttamente dal file.
   `aa5dca357cb429263401fc921435d7310356fe8490af71dcf82b2486a6fa1c1e`,
   build `assembleRelease --offline` riuscita l'11/12/2026 (BUILD SUCCESSFUL).
 - **Copia per la consegna (release):**
-  `~/workspace/offerte-app/Offerte-Supermercati-1.1.0.apk`
+  `~/workspace/offerte-app/Offerte-Supermercati-1.2.0.apk`
 - **Verifica eseguita:** `aapt2 dump badging` → package
-  `it.offerte.supermercati`, versionCode 4, versionName 1.1.0, minSdk 22,
+  `it.offerte.supermercati`, versionCode 5, versionName 1.2.0, minSdk 22,
   targetSdk 34, permessi INTERNET + ACCESS_FINE_LOCATION +
   ACCESS_COARSE_LOCATION, label "Offerte Supermercati"; `unzip -l`
   → 542 file; `apksigner verify` → v1+v2 OK, 1 firmatario, stessa
@@ -48,7 +48,7 @@ Un refresh vuoto/invalido non cancella mai i dati buoni.
 
 ## Installazione sul telefono
 
-1. Copia `Offerte-Supermercati-1.1.0.apk` sul telefono (USB, Drive, Telegram, …).
+1. Copia `Offerte-Supermercati-1.2.0.apk` sul telefono (USB, Drive, Telegram, …).
 2. Sul telefono apri il file APK e consenti **"Installa app sconosciute"**
    per l'app che lo apre (Chrome / Gestore file).
 3. Apri "Offerte Supermercati" e concedi il permesso **Posizione**
@@ -59,7 +59,7 @@ Un refresh vuoto/invalido non cancella mai i dati buoni.
 
 ## Refresh giornaliero — lo fa GitHub Actions, l'app scarica in silenzio
 
-**v1.1.0 — nessuna configurazione richiesta.** Ogni mattina
+**v1.2.0 — volantini completi, negozi reali OSM, elettronica e statistica di copertura in Impostazioni. Nessuna configurazione richiesta.** Ogni mattina
 (~06:30 ora di Roma in inverno / 05:30 UTC; 07:30 in estate)
 **GitHub Actions fa tutto da solo**
 (`.github/workflows/update-offers.yml`): refresh PromoQui,

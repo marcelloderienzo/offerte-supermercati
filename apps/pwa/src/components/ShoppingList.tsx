@@ -16,10 +16,17 @@ interface Props {
 export default function ShoppingList({ items, onRemove, onClear, onToggle, onShareResult }: Props) {
   const [sharing, setSharing] = useState(false);
   const { groups, grand, saving } = useMemo(() => {
-    const map = new Map<string, { store: string; distance: number; items: ListItem[]; total: number }>();
+    const map = new Map<string, { store: string; distance: number; estimated?: boolean; items: ListItem[]; total: number }>();
     for (const it of items) {
-      const key = storeLabel(it.offer);
-      const g = map.get(key) ?? { store: key, distance: it.offer.store.distanceKm ?? 999, items: [], total: 0 };
+      // Raggruppa per negozio (catena + indirizzo): l'offerta porta già il
+      // negozio reale più vicino sostituito al momento dell'aggiunta.
+      // Liste vecchie senza estimated/address non si rompono: chiave su catena.
+      const st = it.offer.store;
+      const key = `${st.chain}|${st.address ?? ""}|${st.city ?? ""}`.toLowerCase();
+      const g = map.get(key) ?? {
+        store: storeLabel(it.offer),
+        distance: st.distanceKm ?? 999, estimated: st.estimated, items: [], total: 0,
+      };
       g.items.push(it);
       g.total += it.offer.price * it.qty;
       map.set(key, g);
@@ -83,7 +90,7 @@ export default function ShoppingList({ items, onRemove, onClear, onToggle, onSha
       </div>
       {groups.map((g) => (
         <section key={g.store} className="list-group">
-          <div className="section-title">{g.store} · {eur(g.total)} · {distLabel(g.distance)}</div>
+          <div className="section-title">{g.store} · {eur(g.total)}{g.distance < 999 ? ` · ${distLabel(g.distance, g.estimated)}` : ""}</div>
           {g.items.map(({ offer, qty, done }) => (
             <div key={offer.id} className={`offer-card list-card ${done ? "done" : ""}`}>
               <button

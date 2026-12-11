@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Trophy, MapPin, Clock, Plus, Check } from "lucide-react";
 import type { ApiOffer } from "../lib/api";
 import { eur, ppuLabel, distLabel, expiryLabel, displayTitle, cleanBrand, storeLabel, isVerified } from "../lib/format";
@@ -28,7 +29,7 @@ function OfferCard({ o, onSelect, onAdd, added }: { o: ApiOffer; onSelect: (o: A
           <div className="pname">{displayTitle(o)}</div>
           <div className="pmeta">{o.format} · {storeLabel(o)}</div>
           <div className="pmeta">
-            <MapPin size={13} aria-hidden /> {distLabel(o.store.distanceKm)} · <Clock size={13} aria-hidden /> {expiryLabel(o.validTo)}
+            <MapPin size={13} aria-hidden /> {distLabel(o.store.distanceKm, o.store.estimated)} · <Clock size={13} aria-hidden /> {expiryLabel(o.validTo)}
           </div>
           {o.discountPct ? <span className="tag">-{o.discountPct}%</span> : null}
         </div>
@@ -48,7 +49,12 @@ function OfferCard({ o, onSelect, onAdd, added }: { o: ApiOffer; onSelect: (o: A
   );
 }
 
+const PAGE = 80;
+
 export default function SearchResults({ offers, sort, onSort, onSelect, onAdd, inList }: Props) {
+  const [visible, setVisible] = useState(PAGE);
+  // Nuova ricerca o nuovo ordinamento: si riparte dalle prime 80.
+  useEffect(() => { setVisible(PAGE); }, [offers, sort]);
   const sortRow = (
     <div className="sort-row" role="group" aria-label="Ordina offerte">
       {SORTS.map(([k, label]) => (
@@ -67,13 +73,19 @@ export default function SearchResults({ offers, sort, onSort, onSelect, onAdd, i
     );
   }
   const [best, ...rest] = offers;
-  const firstPieceIdx = sort === "best" ? rest.findIndex((o) => !isVerified(o)) : -1;
-  const verifiedRest = firstPieceIdx === -1 ? rest : rest.slice(0, firstPieceIdx);
-  const pieceRest = firstPieceIdx === -1 ? [] : rest.slice(firstPieceIdx);
+  const shownRest = rest.slice(0, visible);
+  const remaining = rest.length - shownRest.length;
+  const firstPieceIdx = sort === "best" ? shownRest.findIndex((o) => !isVerified(o)) : -1;
+  const verifiedRest = firstPieceIdx === -1 ? shownRest : shownRest.slice(0, firstPieceIdx);
+  const pieceRest = firstPieceIdx === -1 ? [] : shownRest.slice(firstPieceIdx);
 
   return (
     <div>
       {sortRow}
+      <p className="micro-status" role="status">
+        {offers.length} {offers.length === 1 ? "offerta" : "offerte"}
+        {remaining > 0 ? ` · ne mostro ${shownRest.length + 1}` : ""}
+      </p>
       <div className="hero-offer" role="button" tabIndex={0} onClick={() => onSelect(best)}
         onKeyDown={(e) => e.key === "Enter" && onSelect(best)} aria-label={`Migliore offerta: ${displayTitle(best)}, ${eur(best.price)}`}>
         <div className="hero-top">
@@ -90,7 +102,7 @@ export default function SearchResults({ offers, sort, onSort, onSelect, onAdd, i
         <span className="hero-ppu">{ppuLabel(best)}</span>
         <div className="hero-footer">
           <span className="meta">
-            <MapPin size={14} aria-hidden /> {storeLabel(best)} · {distLabel(best.store.distanceKm)} · <Clock size={14} aria-hidden /> {expiryLabel(best.validTo)}
+            <MapPin size={14} aria-hidden /> {storeLabel(best)} · {distLabel(best.store.distanceKm, best.store.estimated)} · <Clock size={14} aria-hidden /> {expiryLabel(best.validTo)}
           </span>
           <button
             className="hero-add"
@@ -112,6 +124,15 @@ export default function SearchResults({ offers, sort, onSort, onSelect, onAdd, i
             <OfferCard key={o.id} o={o} onSelect={onSelect} onAdd={onAdd} added={inList.has(o.id)} />
           ))}
         </>
+      )}
+      {remaining > 0 && (
+        <button
+          className="btn btn-ghost btn-block load-more"
+          onClick={() => setVisible((v) => v + PAGE)}
+          aria-label={`Mostra altre offerte, ${remaining} rimanenti`}
+        >
+          Mostra altre offerte ({remaining} rimanenti)
+        </button>
       )}
     </div>
   );

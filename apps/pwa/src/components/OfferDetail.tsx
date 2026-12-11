@@ -1,11 +1,13 @@
 import { X, Navigation, Plus, Check, ExternalLink } from "lucide-react";
 import type { ApiOffer } from "../lib/api";
 import { mapsUrl } from "../lib/api";
-import { eur, ppuLabel, distLabel, expiryLabel, humanDate, displayTitle, cleanBrand, storeLabel } from "../lib/format";
+import { eur, ppuLabel, distLabel, expiryLabel, humanDate, displayTitle, cleanBrand, cleanAddress } from "../lib/format";
 
 interface Props { offer: ApiOffer; onClose: () => void; onAdd: (o: ApiOffer) => void; added: boolean; }
 
 export default function OfferDetail({ offer: o, onClose, onAdd, added }: Props) {
+  const realStore = o.store.estimated === false;
+  const address = cleanAddress(o.store.chain, o.store.address, o.store.city);
   return (
     <>
       <div className="sheet-backdrop" onClick={onClose} />
@@ -21,9 +23,14 @@ export default function OfferDetail({ offer: o, onClose, onAdd, added }: Props) 
           {o.discountPct ? <span className="tag">-{o.discountPct}%</span> : null}
         </div>
         <span className="ppu-pill">{ppuLabel(o)}</span>
-        <div className="kv"><span>Supermercato</span><span>{storeLabel(o)}</span></div>
-        {o.store.address && <div className="kv"><span>Indirizzo</span><span>{o.store.address}, {o.store.city}</span></div>}
-        <div className="kv"><span>Distanza stimata</span><span>{distLabel(o.store.distanceKm)}</span></div>
+        <div className="kv"><span>Supermercato</span><span>{o.store.chain}</span></div>
+        {address && (
+          <div className="kv"><span>Indirizzo</span><span>{address}{o.store.cap || o.store.city ? `, ${[o.store.cap, o.store.city].filter(Boolean).join(" ")}` : ""}</span></div>
+        )}
+        <div className="kv">
+          <span>{realStore ? "Negozio più vicino" : "Distanza stimata"}</span>
+          <span>{distLabel(o.store.distanceKm, o.store.estimated)}</span>
+        </div>
         <div className="kv">
           <span>Validità</span>
           <span>{o.validFrom ? `Dal ${humanDate(o.validFrom)} ` : ""}{expiryLabel(o.validTo).toLowerCase()}</span>
