@@ -1,0 +1,14 @@
+// Init script SOLO per la build in questa VM: le dipendenze Gradle/Maven sono
+// state scaricate con curl nel repo locale ~/maven-local (il proxy egress
+// autenticato a rotazione non è usabile in modo affidabile da Gradle).
+// Su un PC normale NON serve: cancellare questo file e lasciare google()/mavenCentral().
+allprojects {
+    buildscript {
+        repositories {
+            maven { url = uri("file:///home/hatch/maven-local") }
+        }
+    }
+    repositories {
+        maven { url = uri("file:///home/hatch/maven-local") }
+    }
+}

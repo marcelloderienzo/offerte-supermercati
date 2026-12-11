@@ -1,0 +1,5 @@
+{
+  "appId": "it.offerte.supermercati",
+  "appName": "Offerte Supermercati",
+  "webDir": "../pwa/dist"
+}
