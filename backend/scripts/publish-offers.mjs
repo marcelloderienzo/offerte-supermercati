@@ -48,7 +48,9 @@ async function main() {
   const server = spawn("node", ["dist/backend/src/server.js"], {
     cwd: backendDir,
     env: { ...process.env, PROMOQUI_ENABLED: "true", PORT: String(PORT) },
-    stdio: "ignore",
+    // stdout/stderr visibili: in GitHub Actions il log deve mostrare
+    // l'errore vero del backend, non nasconderlo (diagnosi 2026-12-13).
+    stdio: "inherit",
   });
   const stop = () => { try { server.kill("SIGTERM"); } catch { /* già fermo */ } };
   process.on("exit", stop);
